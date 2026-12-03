@@ -1,73 +1,81 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAncData } from '../components/AncDataContext';
 import { useLanguage } from '../components/LanguageContext';
-import { mockAshaWorkers } from '../data';
-import { 
-  AlertOctagon, AlertTriangle, ShieldAlert, Heart, Activity, 
+import {
+  AlertOctagon, AlertTriangle, ShieldAlert, Heart, Activity,
   Droplet, Check, Loader2, Hospital
 } from 'lucide-react';
 
 export default function AncHighRisk() {
-  const { mothers, referrals, addReferral } = useAncData();
+  const { mothers, referrals, ashaWorkers, doctors, addReferral } = useAncData();
   const { t } = useLanguage();
 
   const [triageFilter, setTriageFilter] = useState<'all' | 'bp' | 'anemia' | 'gdm' | 'missed'>('all');
   const [escalatingMotherId, setEscalatingMotherId] = useState<string | null>(null);
-  const [targetHospital, setTargetHospital] = useState('City Maternity & District Hospital');
+  const [targetHospital, setTargetHospital] = useState('');
   const [escalationReason, setEscalationReason] = useState('');
-  const [escortAshaId, setEscortAshaId] = useState(mockAshaWorkers[0].id);
+  const [escortAshaId, setEscortAshaId] = useState('');
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
-  // Filter high risk cases
-  const highRiskMothers = mothers.filter(m => m.riskLevel === 'red' || m.riskLevel === 'yellow');
+  useEffect(() => {
+    if (!targetHospital && doctors.length > 0) {
+      setTargetHospital(doctors[0].hospital_name);
+    }
+    if (!escortAshaId && ashaWorkers.length > 0) {
+      setEscortAshaId(ashaWorkers[0].id);
+    }
+  }, [doctors, ashaWorkers, targetHospital, escortAshaId]);
 
-  // Filter by pathologies
-  const triageMothers = highRiskMothers.filter(mother => {
+  const highRiskMothers = mothers.filter(
+    (m) => m.riskLevel === 'red' || m.riskLevel === 'yellow' || m.visitStatus === 'overdue'
+  );
+
+  const triageMothers = highRiskMothers.filter((mother) => {
     if (triageFilter === 'all') return true;
     if (triageFilter === 'bp') {
-      // Systolic > 130 or Diastolic > 85 or listed in reasons
       const [sys, dia] = mother.bp.split('/').map(Number);
-      return sys > 130 || dia > 85 || mother.riskReasons.some(r => r.toLowerCase().includes('hypertension') || r.toLowerCase().includes('eclampsia'));
+      return sys >= 140 || dia >= 90 || mother.riskReasons.some((r) => r.toLowerCase().includes('hypertension'));
     }
     if (triageFilter === 'anemia') {
-      return mother.hbLevel < 10.5 || mother.riskReasons.some(r => r.toLowerCase().includes('anemia'));
+      return mother.hbLevel < 10.5 || mother.riskReasons.some((r) => r.toLowerCase().includes('anemia'));
     }
     if (triageFilter === 'gdm') {
-      return mother.glucoseLevel > 120 || mother.riskReasons.some(r => r.toLowerCase().includes('diabetes') || r.toLowerCase().includes('gdm'));
+      return mother.glucoseLevel >= 140 || mother.riskReasons.some((r) => r.toLowerCase().includes('gdm'));
     }
     if (triageFilter === 'missed') {
-      return mother.complianceRate < 80;
+      return mother.visitStatus === 'overdue' || mother.complianceRate < 80;
     }
     return true;
   });
 
   const handleOpenEscalation = (motherId: string, name: string, reasons: string[]) => {
     setEscalatingMotherId(motherId);
-    setEscalationReason(`Critical escalation required due to: ${reasons.join(', ') || 'Abnormal vitals profile'}.`);
+    setEscalationReason(
+      `Urgent referral for ${name}: ${reasons.join(', ') || 'High-risk clinical indicators'}.`
+    );
   };
 
-  const handleEscalateSubmit = (motherId: string, motherName: string) => {
+  const handleEscalateSubmit = async (motherId: string, motherName: string) => {
     if (!escalationReason.trim()) return;
+    const mother = mothers.find((m) => m.id === motherId);
 
-    addReferral({
+    await addReferral({
       motherId,
       motherName,
       reason: escalationReason,
-      sourcePHC: 'Nelamangala PHC Hub',
-      targetHospital,
-      doctorInCharge: 'Dr. Shreya Roy',
-      escortAshaId,
+      sourcePHC: mother?.village ? `${mother.village} Sub-Center` : 'ANC Hub',
+      targetHospital: targetHospital || mother?.nearestHospital || 'District Referral Hospital',
+      doctorInCharge: mother?.assignedDoctor || doctors[0]?.name || 'Duty OB-GYN',
+      escortAshaId: escortAshaId || mother?.assignedAshaName || 'ASHA Escort',
       status: 'initiated',
-      etaMinutes: 25
+      etaMinutes: 25,
     });
 
     setEscalatingMotherId(null);
     setSuccessToast(`Emergency SOS referral initialized for ${motherName}`);
-    setTimeout(() => {
-      setSuccessToast(null);
-    }, 4000);
+    setTimeout(() => setSuccessToast(null), 4000);
   };
 
   return (
@@ -225,7 +233,7 @@ export default function AncHighRisk() {
                 <div>
                   <span className="block text-[8px] uppercase">Assigned ASHA</span>
                   <span className="font-bold text-[#2A1525]">
-                    {mockAshaWorkers.find(a => a.id === mother.assignedAshaId)?.name || 'None'}
+                    {mother.assignedAshaName || ashaWorkers.find(a => a.id === mother.assignedAshaId)?.name || 'Unassigned'}
                   </span>
                 </div>
                 <div className="text-right">
@@ -274,21 +282,25 @@ export default function AncHighRisk() {
                           onChange={(e) => setTargetHospital(e.target.value)}
                           className="w-full bg-white border border-[#C8877A]/15 text-[#2A1525] p-1.5 rounded-lg text-[10px] font-bold outline-none"
                         >
-                          <option value="City Maternity & District Hospital">District Maternity Hospital</option>
-                          <option value="Sri Jayadeva Emergency Medical Center">Jayadeva Emergency Hub</option>
-                          <option value="Nelamangala Area Referral Hospital">Nelamangala Area Referral</option>
+                          {Array.from(new Set([
+                            ...(mother.nearestHospital ? [mother.nearestHospital] : []),
+                            ...doctors.map(d => d.hospital_name).filter(Boolean),
+                            'District Referral Maternity Hospital',
+                          ])).map(h => (
+                            <option key={h} value={h}>{h}</option>
+                          ))}
                         </select>
                       </div>
 
                       {/* Escort ASHA */}
                       <div className="space-y-1">
-                        <label className="text-[9px] font-bold text-[#8A7A82] uppercase">Escort Escort ASHA</label>
+                        <label className="text-[9px] font-bold text-[#8A7A82] uppercase">Escort ASHA</label>
                         <select
                           value={escortAshaId}
                           onChange={(e) => setEscortAshaId(e.target.value)}
                           className="w-full bg-white border border-[#C8877A]/15 text-[#2A1525] p-1.5 rounded-lg text-[10px] font-bold outline-none"
                         >
-                          {mockAshaWorkers.map(a => (
+                          {ashaWorkers.map(a => (
                             <option key={a.id} value={a.id}>{a.name}</option>
                           ))}
                         </select>

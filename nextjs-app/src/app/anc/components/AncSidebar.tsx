@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutDashboard, Users, AlertOctagon, Calendar, FileText,
-  Activity, BarChart3, MessageSquare, X, Award
+  Activity, BarChart3, MessageSquare, Database, X, Award
 } from 'lucide-react';
 import { useLanguage } from './LanguageContext';
 
@@ -18,6 +18,7 @@ const navItems = [
   { href: '/anc/referrals', icon: Activity, labelKey: 'referrals' },
   { href: '/anc/analytics', icon: BarChart3, labelKey: 'analytics' },
   { href: '/anc/messages', icon: MessageSquare, labelKey: 'messages' },
+  { href: '/anc/records', icon: Database, labelKey: 'DB Records' },
 ];
 
 interface SidebarProps {
@@ -53,8 +54,8 @@ export default function AncSidebar({ mobileOpen, onMobileClose }: SidebarProps) 
             <Award className="w-5 h-5 text-[#C8877A]" />
           </div>
           <div className="min-w-0">
-            <p className="text-[#FEFAF8] text-xs font-bold truncate">Dr. Shreya Roy</p>
-            <p className="text-[#8A7A82] text-[10px] font-mono mt-0.5">Nelamangala Hub (PHC)</p>
+            <p className="text-[#FEFAF8] text-xs font-bold truncate">ANC Operations Desk</p>
+            <p className="text-[#8A7A82] text-[10px] font-mono mt-0.5">RMNCH+A Clinical Hub</p>
           </div>
         </div>
       </div>

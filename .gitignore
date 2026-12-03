@@ -2,4 +2,10 @@ node_modules/
 .next/
 .env
 .env.local
-*.log 
+.env.*.local
+*.log
+*.tsbuildinfo
+*.db
+*.sqlite
+.DS_Store
+Thumbs.db

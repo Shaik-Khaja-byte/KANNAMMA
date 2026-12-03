@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../components/LanguageContext';
 import { useDoctorData } from '../components/DoctorDataContext';
 import {
@@ -10,19 +10,42 @@ import {
   ZoomOut,
   RotateCw,
   Clock,
-  Check
+  Check,
+  Plus
 } from 'lucide-react';
 
 export default function LabReportsReview() {
   const { t } = useLanguage();
-  const { reports, verifyReport } = useDoctorData();
-  const [selectedReportId, setSelectedReportId] = useState<string>(
-    reports.length > 0 ? reports[0].id : ''
-  );
+  const { reports, patients, verifyReport, createLabReport } = useDoctorData();
+  const [selectedReportId, setSelectedReportId] = useState<string>('');
   const [zoomLevel, setZoomLevel] = useState(100);
   const [rotation, setRotation] = useState(0);
   const [comments, setComments] = useState('');
   const [annotated, setAnnotated] = useState(false);
+
+  // Order / log new lab report for an appointed mother
+  const [orderMotherId, setOrderMotherId] = useState<string>('');
+  const [orderCategory, setOrderCategory] = useState<'blood' | 'scan' | 'prescription'>('blood');
+  const [orderFileName, setOrderFileName] = useState('');
+
+  useEffect(() => {
+    if (!selectedReportId && reports.length > 0) {
+      setSelectedReportId(reports[0].id);
+    }
+  }, [reports, selectedReportId]);
+
+  useEffect(() => {
+    if (!orderMotherId && patients.length > 0) {
+      setOrderMotherId(patients[0].id);
+    }
+  }, [patients, orderMotherId]);
+
+  const handleOrderReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orderMotherId || !orderFileName.trim()) return;
+    await createLabReport(orderMotherId, orderCategory, orderFileName.trim(), 'Ordered from Doctor Lab Review');
+    setOrderFileName('');
+  };
 
   const selectedReport = reports.find((r) => r.id === selectedReportId);
 
@@ -40,13 +63,53 @@ export default function LabReportsReview() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div>
-        <h1 className="font-serif text-3xl font-bold text-[#2A1525] tracking-tight">
-          {t('reports')}
-        </h1>
-        <p className="text-sm text-[#2A1525]/60 font-sans font-medium mt-1">
-          Review lab diagnostics, hemoglobin scans, and confirm/reject medical records upload requests
-        </p>
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-3xl font-bold text-[#2A1525] tracking-tight">
+            {t('reports')}
+          </h1>
+          <p className="text-sm text-[#2A1525]/60 font-sans font-medium mt-1">
+            Review lab diagnostics, hemoglobin scans, and confirm/reject medical records for your appointed mothers
+          </p>
+        </div>
+
+        {patients.length > 0 && (
+          <form onSubmit={handleOrderReport} className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border border-[#C8877A]/15 shadow-sm text-xs">
+            <select
+              value={orderMotherId}
+              onChange={(e) => setOrderMotherId(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-[#FEFAF8]"
+            >
+              {patients.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={orderCategory}
+              onChange={(e) => setOrderCategory(e.target.value as 'blood' | 'scan' | 'prescription')}
+              className="px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-[#FEFAF8]"
+            >
+              <option value="blood">Blood / CBC</option>
+              <option value="scan">USG Scan</option>
+              <option value="prescription">Prescription</option>
+            </select>
+            <input
+              type="text"
+              value={orderFileName}
+              onChange={(e) => setOrderFileName(e.target.value)}
+              placeholder="e.g. CBC_Hb_Week28.pdf"
+              className="px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-[#FEFAF8]"
+            />
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-lg bg-[#2A1525] text-white font-semibold flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Report
+            </button>
+          </form>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">

@@ -1,394 +1,638 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
-  Filter,
-  Activity,
-  ShieldAlert,
+  MapPin,
+  Phone,
   X,
-  TrendingUp,
-  Battery,
-  Wifi,
-  WifiOff
+  Edit3,
+  Trash2,
+  PlusCircle,
+  AlertTriangle,
+  Calendar,
+  Activity,
+  Loader2,
+  Save
 } from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import AshaShell from '../components/AshaShell';
+import { useLanguage } from '../components/LanguageContext';
 import { useOffline } from '../components/OfflineContext';
-import { Mother, RiskLevel } from '../data';
+import LocationPicker from '../components/LocationPicker';
+import { Mother } from '../data';
 
-export default function AshaMothers() {
-  const { offlineMothers } = useOffline();
+function MothersRegistryContent() {
+  const { t } = useLanguage();
+  const searchParams = useSearchParams();
+  const { offlineMothers, loadingMothers, updateMother, deleteMother } = useOffline();
 
-  // Search & Filter state
   const [searchQuery, setSearchQuery] = useState('');
-  const [riskFilter, setRiskFilter] = useState<'all' | RiskLevel>('all');
+  const [riskFilter, setRiskFilter] = useState<'all' | 'red' | 'yellow' | 'green'>('all');
+  const [villageFilter, setVillageFilter] = useState<string>('all');
   const [selectedMother, setSelectedMother] = useState<Mother | null>(null);
 
-  // Filtered mothers list
-  const filteredMothers = offlineMothers.filter((mother) => {
+  // Edit modal state
+  const [editingMother, setEditingMother] = useState<Mother | null>(null);
+  const [editForm, setEditForm] = useState<Record<string, string | number | null>>({});
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  // Delete confirmation modal state
+  const [deleteTarget, setDeleteTarget] = useState<Mother | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleting, setDeleting] = useState(false);
+
+  // Open profile if ?select=ID is in URL
+  useEffect(() => {
+    const selectId = searchParams.get('select');
+    if (selectId && offlineMothers.length > 0) {
+      const found = offlineMothers.find((m) => m.id === selectId);
+      if (found) setSelectedMother(found);
+    }
+  }, [searchParams, offlineMothers]);
+
+  // Keep selectedMother synced when offlineMothers updates
+  useEffect(() => {
+    if (selectedMother) {
+      const latest = offlineMothers.find((m) => m.id === selectedMother.id);
+      if (latest) setSelectedMother(latest);
+      else setSelectedMother(null);
+    }
+  }, [offlineMothers, selectedMother]);
+
+  const villages = Array.from(new Set(offlineMothers.map((m) => m.village).filter(Boolean)));
+
+  const filteredMothers = offlineMothers.filter((m) => {
     const matchesSearch =
-      mother.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      mother.village.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesRisk = riskFilter === 'all' || mother.riskLevel === riskFilter;
-    return matchesSearch && matchesRisk;
+      m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.village.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.phone.includes(searchQuery);
+    const matchesRisk = riskFilter === 'all' || m.riskLevel === riskFilter;
+    const matchesVillage = villageFilter === 'all' || m.village === villageFilter;
+    return matchesSearch && matchesRisk && matchesVillage;
   });
 
-  const getRiskPillColors = (risk: RiskLevel) => {
-    switch (risk) {
-      case 'red':
-        return 'bg-red-500/10 text-red-500 border-red-500/20';
-      case 'yellow':
-        return 'bg-amber-500/10 text-amber-500 border-amber-500/20';
-      case 'green':
-        return 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20';
+  const openEditModal = (m: Mother) => {
+    setEditingMother(m);
+    setEditForm({
+      name: m.name,
+      age: m.age,
+      phone: m.phone,
+      address: m.address,
+      village: m.village,
+      district: m.district,
+      latitude: m.latitude ?? null,
+      longitude: m.longitude ?? null,
+      week: m.week,
+      bp: m.bp || '120/80',
+      hb_level: m.hbLevel,
+      risk_level: m.riskLevel,
+      next_anc: m.nextANC || '',
+      ifa_tablets_given: m.ifaTabletsGiven ?? 0,
+      tt_doses: m.ttDoses ?? 0,
+      anc_visits_completed: m.ancVisitsCompleted ?? 0,
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingMother) return;
+    setSavingEdit(true);
+    try {
+      const updated = await updateMother(editingMother.id, editForm);
+      setSelectedMother(updated);
+      setEditingMother(null);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to update mother');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await deleteMother(deleteTarget.id, deleteReason.trim() || 'Removed by ASHA worker');
+      if (selectedMother?.id === deleteTarget.id) {
+        setSelectedMother(null);
+      }
+      setDeleteTarget(null);
+      setDeleteReason('');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to delete mother');
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
-    <AshaShell>
-      <div className="space-y-6 relative min-h-screen pb-12">
-        
-        {/* ── SEARCH & FILTER CONTROLS ── */}
-        <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-          {/* Search bar */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-[#8A7A82]" />
-            <input
-              type="text"
-              placeholder="Search mothers by name, village..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-[#C8877A]/20 focus:outline-none focus:border-[#C8877A] text-sm bg-[#FEFAF8]/50"
-            />
-          </div>
-
-          {/* Filter Pills */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-[#8A7A82] flex items-center gap-1.5 mr-2">
-              <Filter className="w-3.5 h-3.5" /> Filter by:
-            </span>
-            <button
-              onClick={() => setRiskFilter('all')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                riskFilter === 'all'
-                  ? 'bg-[#C8877A] text-white border-[#C8877A]'
-                  : 'bg-white text-[#2A1525]/75 border-[#C8877A]/20 hover:bg-[#F5E8E6]/25'
-              }`}
-            >
-              All Mothers
-            </button>
-            <button
-              onClick={() => setRiskFilter('red')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                riskFilter === 'red'
-                  ? 'bg-red-500 text-white border-red-500 shadow-sm'
-                  : 'bg-white text-red-500 border-red-500/25 hover:bg-red-50'
-              }`}
-            >
-              Critical (Red)
-            </button>
-            <button
-              onClick={() => setRiskFilter('yellow')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                riskFilter === 'yellow'
-                  ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                  : 'bg-white text-amber-500 border-amber-500/25 hover:bg-amber-50'
-              }`}
-            >
-              Attention (Yellow)
-            </button>
-            <button
-              onClick={() => setRiskFilter('green')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                riskFilter === 'green'
-                  ? 'bg-emerald-500 text-white border-emerald-500 shadow-sm'
-                  : 'bg-white text-emerald-500 border-emerald-500/25 hover:bg-emerald-50'
-              }`}
-            >
-              Stable (Green)
-            </button>
-          </div>
+    <div className="space-y-6">
+      {/* ── SEARCH & FILTER HEADER ── */}
+      <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-4 lg:p-6 shadow-[0_8px_30px_rgba(42,21,37,0.03)] flex flex-col md:flex-row gap-4 items-center justify-between">
+        <div className="relative w-full md:w-96">
+          <Search className="w-4 h-4 text-[#8A7A82] absolute left-4 top-3.5" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by mother name, village, address, or phone..."
+            className="w-full pl-11 pr-4 py-2.5 bg-[#FEFAF8] border border-[#C8877A]/20 rounded-xl text-sm focus:outline-none focus:border-[#C8877A]"
+          />
         </div>
 
-        {/* ── MOTHER CARDS GRID ── */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="flex flex-wrap gap-2 w-full md:w-auto items-center">
+          {(['all', 'red', 'yellow', 'green'] as const).map((r) => (
+            <button
+              key={r}
+              onClick={() => setRiskFilter(r)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold capitalize transition-all cursor-pointer ${
+                riskFilter === r
+                  ? 'bg-[#2A1525] text-white'
+                  : 'bg-[#F5E8E6]/50 text-[#2A1525] hover:bg-[#F5E8E6]'
+              }`}
+            >
+              {r === 'all' ? `All (${offlineMothers.length})` : r === 'red' ? 'High Risk' : r === 'yellow' ? 'Moderate' : 'Normal'}
+            </button>
+          ))}
+
+          <select
+            value={villageFilter}
+            onChange={(e) => setVillageFilter(e.target.value)}
+            className="px-3 py-1.5 rounded-full text-xs font-semibold bg-[#FEFAF8] border border-[#C8877A]/25 text-[#2A1525] focus:outline-none"
+          >
+            <option value="all">All Villages</option>
+            {villages.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* ── MOTHERS GRID ── */}
+      {loadingMothers ? (
+        <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#8A7A82]">
+          <Loader2 className="w-5 h-5 animate-spin text-[#C8877A]" />
+          <span>Loading mothers registry from MySQL...</span>
+        </div>
+      ) : filteredMothers.length === 0 ? (
+        <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-12 text-center">
+          <p className="text-sm text-[#8A7A82] mb-3">No mothers match your current filters.</p>
+          <Link
+            href="/asha/add-mother"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C8877A] text-white text-xs font-semibold"
+          >
+            <PlusCircle className="w-4 h-4" /> Register Mother
+          </Link>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filteredMothers.map((mother) => (
             <motion.div
               key={mother.id}
-              whileHover={{ y: -3 }}
-              className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-[0_8px_30px_rgba(42,21,37,0.03)] hover:shadow-md transition-all flex flex-col justify-between"
             >
               <div>
-                {/* Header: Avatar, Name, Risk Pill */}
-                <div className="flex justify-between items-start mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#C8877A] to-[#D8A48F] flex items-center justify-center font-serif text-lg font-bold text-white shadow-sm">
+                <div className="flex justify-between items-start mb-3">
+                  <div
+                    onClick={() => setSelectedMother(mother)}
+                    className="flex items-center gap-3 cursor-pointer"
+                  >
+                    <div
+                      className={`w-11 h-11 rounded-full flex items-center justify-center font-bold text-sm ${
+                        mother.riskLevel === 'red'
+                          ? 'bg-red-100 text-red-700'
+                          : mother.riskLevel === 'yellow'
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
                       {mother.name.charAt(0)}
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-[#2A1525]">{mother.name}</h4>
-                      <p className="text-[11px] text-[#8A7A82]">Week {mother.week} · {mother.village}</p>
+                      <h3 className="font-serif font-bold text-base text-[#2A1525] hover:text-[#C8877A] transition-colors">
+                        {mother.name}
+                      </h3>
+                      <p className="text-[11px] text-[#8A7A82]">
+                        Age {mother.age} • Week {mother.week} • {mother.bloodGroup}
+                      </p>
                     </div>
                   </div>
-                  <span className={`text-[10px] uppercase font-bold border px-2 py-0.5 rounded-full ${getRiskPillColors(mother.riskLevel)}`}>
-                    {mother.riskLevel}
+
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase ${
+                      mother.riskLevel === 'red'
+                        ? 'bg-red-100 text-red-700'
+                        : mother.riskLevel === 'yellow'
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-emerald-100 text-emerald-700'
+                    }`}
+                  >
+                    {mother.riskLevel === 'red'
+                      ? 'High Risk'
+                      : mother.riskLevel === 'yellow'
+                      ? 'Moderate'
+                      : 'Normal'}
                   </span>
                 </div>
 
-                {/* Ring Status bar */}
-                <div className="bg-[#FEFAF8] border border-[#C8877A]/10 rounded-2xl p-3 space-y-2 mb-4">
-                  <div className="flex justify-between items-center text-[10px] text-[#8A7A82]">
-                    <span>Smart Ring Status</span>
-                    <span className="font-mono">{mother.lastSync}</span>
+                <div className="space-y-1.5 text-xs text-[#2A1525]/80 mb-4">
+                  <div className="flex items-center gap-2">
+                    <MapPin className="w-3.5 h-3.5 text-[#C8877A] shrink-0" />
+                    <span className="truncate">
+                      {mother.village || 'Village N/A'}
+                      {mother.address ? ` — ${mother.address}` : ''}
+                    </span>
                   </div>
-                  <div className="flex justify-between items-center text-xs">
-                    <div className="flex items-center gap-1">
-                      {mother.ringConnected ? (
-                        <>
-                          <Wifi className="w-3.5 h-3.5 text-[#4CAF9A]" />
-                          <span className="font-semibold text-[#4CAF9A]">Connected</span>
-                        </>
-                      ) : (
-                        <>
-                          <WifiOff className="w-3.5 h-3.5 text-red-400" />
-                          <span className="font-semibold text-red-400">Sync Warning</span>
-                        </>
-                      )}
-                    </div>
-                    {mother.ringConnected && (
-                      <div className="flex items-center gap-1 font-mono text-[10px] text-[#8A7A82]">
-                        <Battery className="w-3.5 h-3.5 text-emerald-500" /> {mother.ringBattery}%
-                      </div>
-                    )}
+                  <div className="flex items-center gap-2">
+                    <Phone className="w-3.5 h-3.5 text-[#C8877A] shrink-0" />
+                    <span>{mother.phone || 'No phone recorded'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-3.5 h-3.5 text-[#C8877A] shrink-0" />
+                    <span>
+                      Next ANC: {mother.nextANC || 'Not scheduled'} •{' '}
+                      <strong className="text-[#2A1525]">
+                        ANC {mother.ancVisitsCompleted ?? 0}/4
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-3.5 h-3.5 text-[#C8877A] shrink-0" />
+                    <span className={mother.assignedDoctor ? 'text-emerald-700 font-semibold' : 'text-[#8A7A82]'}>
+                      {mother.assignedDoctor ? `Assigned: ${mother.assignedDoctor}` : 'Doctor: Unassigned'}
+                    </span>
                   </div>
                 </div>
 
-                {/* AI Warning Insight Tag */}
-                <p className="text-[11px] text-[#8A7A82] line-clamp-2 italic mb-4 bg-purple-50/50 p-2.5 rounded-xl border border-purple-100">
-                  <span className="font-semibold text-[#2A1525] not-italic block mb-0.5">Kannamma AI Risk Observation:</span>
-                  &quot;{mother.aiRiskExplanation}&quot;
-                </p>
+                <div className="grid grid-cols-3 gap-2 bg-[#FEFAF8] border border-[#C8877A]/10 rounded-2xl p-2.5 text-center mb-4">
+                  <div>
+                    <p className="text-[10px] text-[#8A7A82]">BP</p>
+                    <p className="text-xs font-mono font-bold text-[#2A1525]">{mother.bp || '120/80'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-[#8A7A82]">Hb</p>
+                    <p className="text-xs font-mono font-bold text-[#2A1525]">{mother.hbLevel} g/dL</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-[#8A7A82]">IFA / ANC (4)</p>
+                    <p className="text-xs font-mono font-bold text-[#2A1525]">
+                      {mother.ifaTabletsGiven ?? 0} / {mother.ancVisitsCompleted ?? 0}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="border-t border-[#C8877A]/10 pt-4 flex justify-between items-center mt-2">
-                <span className="text-[10px] text-[#8A7A82] font-semibold">
-                  Next ANC: <span className="text-[#2A1525] font-mono">{mother.nextANC}</span>
-                </span>
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#C8877A]/10">
                 <button
                   onClick={() => setSelectedMother(mother)}
-                  className="bg-[#2A1525] hover:bg-[#C8877A] hover:text-white text-[#FEFAF8] text-[11px] font-semibold px-4 py-1.5 rounded-xl transition-all shadow-sm"
+                  className="flex-1 py-2 rounded-xl bg-[#F5E8E6]/60 hover:bg-[#F5E8E6] text-[#2A1525] text-xs font-semibold transition-all cursor-pointer"
                 >
-                  View Full Profile
+                  View Profile
+                </button>
+                <button
+                  onClick={() => openEditModal(mother)}
+                  title="Edit mother"
+                  className="p-2 rounded-xl border border-[#C8877A]/20 text-[#2A1525] hover:bg-[#FEFAF8] transition-all cursor-pointer"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setDeleteTarget(mother)}
+                  title="Remove mother"
+                  className="p-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 transition-all cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </motion.div>
           ))}
-
-          {filteredMothers.length === 0 && (
-            <div className="col-span-full bg-white border border-[#C8877A]/10 rounded-3xl p-12 text-center">
-              <Search className="w-10 h-10 text-[#8A7A82]/30 mx-auto mb-3" />
-              <p className="text-sm text-[#8A7A82]">No registered mothers matched the selection filters.</p>
-            </div>
-          )}
         </div>
+      )}
 
-        {/* ── SLIDE-OVER PATIENT DETAILS SCREEN (DESSERT-GOLD GLASS THEMED) ── */}
-        <AnimatePresence>
-          {selectedMother && (
-            <>
-              {/* Dim backdrop layer */}
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 0.3 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 bg-black z-40"
-                onClick={() => setSelectedMother(null)}
-              />
+      {/* ── SLIDE-OVER PROFILE PANEL ── */}
+      <AnimatePresence>
+        {selectedMother && (
+          <div className="fixed inset-0 z-50 flex justify-end bg-[#2A1525]/40 backdrop-blur-sm">
+            <motion.div
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              className="w-full max-w-xl bg-[#FEFAF8] h-full overflow-y-auto p-6 lg:p-8 shadow-2xl border-l border-[#C8877A]/20"
+            >
+              <div className="flex justify-between items-start mb-6">
+                <div>
+                  <h2 className="font-serif text-2xl font-bold text-[#2A1525]">{selectedMother.name}</h2>
+                  <p className="text-xs text-[#8A7A82]">
+                    Age {selectedMother.age} • Week {selectedMother.week} • {selectedMother.village}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setSelectedMother(null)}
+                  className="p-2 rounded-full bg-white border border-[#C8877A]/20 text-[#2A1525] hover:bg-[#F5E8E6] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-              {/* Slide-over panel */}
-              <motion.div
-                initial={{ x: '100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '100%' }}
-                transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                className="fixed right-0 top-0 bottom-0 w-full max-w-2xl bg-[#FEFAF8] border-l border-[#C8877A]/20 shadow-2xl z-50 overflow-y-auto flex flex-col"
-              >
-                {/* Header panel */}
-                <div className="bg-[#2A1525] text-white p-6 sticky top-0 z-10 flex justify-between items-start">
-                  <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-[#C8877A] to-[#D8A48F] flex items-center justify-center font-serif text-2xl font-bold text-white shadow-md">
-                      {selectedMother.name.charAt(0)}
+              <div className="space-y-4">
+                <div className="bg-white rounded-2xl p-4 border border-[#C8877A]/15">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#8A7A82] mb-2 flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5 text-[#C8877A]" /> Clinical & RMNCH+A Status
+                  </h4>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <span className="text-[#8A7A82] block">Blood Pressure</span>
+                      <span className="font-mono font-bold">{selectedMother.bp || '120/80'}</span>
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-serif text-xl font-bold text-[#FEFAF8]">{selectedMother.name}</h3>
-                        <span className={`text-[9px] uppercase font-bold border px-2 py-0.5 rounded-full ${getRiskPillColors(selectedMother.riskLevel)}`}>
-                          {selectedMother.riskLevel}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#FEFAF8]/60 mt-1">
-                        Age: {selectedMother.age} · Week {selectedMother.week} of Pregnancy · {selectedMother.village} Village
-                      </p>
+                      <span className="text-[#8A7A82] block">Hemoglobin</span>
+                      <span className="font-mono font-bold">{selectedMother.hbLevel} g/dL</span>
+                    </div>
+                    <div>
+                      <span className="text-[#8A7A82] block">Blood Group</span>
+                      <span className="font-mono font-bold">{selectedMother.bloodGroup}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#8A7A82] block">LMP / EDD</span>
+                      <span className="font-mono font-bold">
+                        {selectedMother.lmp || '—'} / {selectedMother.edd || '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#8A7A82] block">IFA Tablets</span>
+                      <span className="font-mono font-bold">{selectedMother.ifaTabletsGiven ?? 0} / 180</span>
+                    </div>
+                    <div>
+                      <span className="text-[#8A7A82] block">TT Doses / ANC</span>
+                      <span className="font-mono font-bold">
+                        {selectedMother.ttDoses ?? 0} TT • {selectedMother.ancVisitsCompleted ?? 0}/4 ANC
+                      </span>
                     </div>
                   </div>
-                  <button
-                    onClick={() => setSelectedMother(null)}
-                    className="p-2 hover:bg-white/10 rounded-full text-white transition-all focus:outline-none"
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 border border-[#C8877A]/15 text-xs space-y-2">
+                  <h4 className="font-bold uppercase tracking-wider text-[#8A7A82]">Address & Coordinates</h4>
+                  <p>{selectedMother.address || 'No street address recorded'}</p>
+                  <p className="text-[#8A7A82]">
+                    Village: {selectedMother.village || '—'} • Sub-Center: {selectedMother.subCenter || '—'} • District: {selectedMother.district}
+                  </p>
+                  {selectedMother.latitude != null && selectedMother.longitude != null && (
+                    <p className="font-mono text-[11px] text-[#C8877A]">
+                      GPS: {selectedMother.latitude.toFixed(5)}, {selectedMother.longitude.toFixed(5)}
+                    </p>
+                  )}
+                </div>
+
+                <div className="bg-white rounded-2xl p-4 border border-[#C8877A]/15 text-xs space-y-1.5">
+                  <h4 className="font-bold uppercase tracking-wider text-[#8A7A82]">Risk Assessment</h4>
+                  <p className="text-[#2A1525]">{selectedMother.aiRiskExplanation || 'No risk notes recorded.'}</p>
+                  {selectedMother.existingConditions && selectedMother.existingConditions !== 'None' && (
+                    <p className="text-amber-700 font-medium">
+                      Existing Conditions: {selectedMother.existingConditions}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex gap-3 pt-2">
+                  <Link
+                    href={`/asha/appoint-doctor?motherId=${selectedMother.id}`}
+                    className="flex-1 py-2.5 rounded-xl bg-[#C8877A] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
                   >
-                    <X className="w-5 h-5" />
+                    Appoint Doctor
+                  </Link>
+                  <button
+                    onClick={() => openEditModal(selectedMother)}
+                    className="flex-1 py-2.5 rounded-xl bg-[#2A1525] text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Edit Details
+                  </button>
+                  <button
+                    onClick={() => setDeleteTarget(selectedMother)}
+                    className="px-4 py-2.5 rounded-xl bg-red-50 text-red-600 border border-red-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-red-100"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Remove Mother
                   </button>
                 </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
-                {/* Content space */}
-                <div className="p-6 space-y-6 flex-1">
-                  
-                  {/* 🚨 AI Diagnosis Callout */}
-                  <div className="bg-purple-50/70 border border-purple-200/50 rounded-2xl p-4 space-y-2">
-                    <div className="flex items-center gap-2 text-[#2A1525] font-bold text-xs uppercase tracking-wider">
-                      <TrendingUp className="w-4 h-4 text-purple-600 animate-pulse" />
-                      Kannamma AI Risk Observation
-                    </div>
-                    <p className="text-xs text-[#8A7A82] leading-relaxed italic">
-                      &quot;{selectedMother.aiRiskExplanation}&quot;
-                    </p>
-                  </div>
+      {/* ── EDIT MOTHER MODAL ── */}
+      {editingMother && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A1525]/50 backdrop-blur-sm p-4">
+          <form
+            onSubmit={handleSaveEdit}
+            className="bg-white rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl space-y-4"
+          >
+            <div className="flex justify-between items-center">
+              <h3 className="font-serif text-xl font-bold text-[#2A1525]">
+                Edit Mother — {editingMother.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingMother(null)}
+                className="p-2 rounded-full hover:bg-[#F5E8E6]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-                  {/* Two Column details */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* Column 1: Personal Info */}
-                    <div className="bg-white border border-[#C8877A]/15 rounded-2xl p-4 space-y-3">
-                      <h4 className="font-serif text-sm font-bold text-[#2A1525] border-b border-[#C8877A]/10 pb-1.5">
-                        Personal Details
-                      </h4>
-                      <div className="text-xs space-y-2 text-[#8A7A82]">
-                        <div className="flex justify-between"><span className="font-semibold text-[#2A1525]">Husband Name:</span> <span>{selectedMother.husbandName}</span></div>
-                        <div className="flex justify-between"><span className="font-semibold text-[#2A1525]">Phone:</span> <span className="font-mono">{selectedMother.phone}</span></div>
-                        <div className="flex justify-between"><span className="font-semibold text-[#2A1525]">Alt Phone:</span> <span className="font-mono">{selectedMother.altPhone}</span></div>
-                        <div className="flex justify-between"><span className="font-semibold text-[#2A1525]">Aadhaar:</span> <span className="font-mono">{selectedMother.aadhaar || 'Not Linked'}</span></div>
-                        <div className="flex justify-between"><span className="font-semibold text-[#2A1525]">Blood Group:</span> <span className="font-bold text-[#C8877A]">{selectedMother.bloodGroup}</span></div>
-                        <div className="flex justify-between"><span className="font-semibold text-[#2A1525]">Hemoglobin (Hb):</span> <span className="font-mono">{selectedMother.hbLevel} g/dL</span></div>
-                      </div>
-                    </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Name</span>
+                <input
+                  type="text"
+                  required
+                  value={String(editForm.name || '')}
+                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Phone</span>
+                <input
+                  type="text"
+                  value={String(editForm.phone || '')}
+                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">BP (mmHg)</span>
+                <input
+                  type="text"
+                  value={String(editForm.bp || '')}
+                  onChange={(e) => setEditForm({ ...editForm, bp: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Hemoglobin (g/dL)</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={Number(editForm.hb_level || 11)}
+                  onChange={(e) => setEditForm({ ...editForm, hb_level: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Risk Level</span>
+                <select
+                  value={String(editForm.risk_level || 'green')}
+                  onChange={(e) => setEditForm({ ...editForm, risk_level: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                >
+                  <option value="green">Green (Normal)</option>
+                  <option value="yellow">Yellow (Moderate Risk)</option>
+                  <option value="red">Red (High Risk)</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Next ANC Date</span>
+                <input
+                  type="date"
+                  value={String(editForm.next_anc || '')}
+                  onChange={(e) => setEditForm({ ...editForm, next_anc: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">IFA Tablets Given</span>
+                <input
+                  type="number"
+                  value={Number(editForm.ifa_tablets_given || 0)}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, ifa_tablets_given: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">ANC Visits Completed</span>
+                <input
+                  type="number"
+                  value={Number(editForm.anc_visits_completed || 0)}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, anc_visits_completed: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+            </div>
 
-                    {/* Column 2: Emergency Circle */}
-                    <div className="bg-red-50/30 border border-red-100 rounded-2xl p-4 space-y-3">
-                      <h4 className="font-serif text-sm font-bold text-red-700 border-b border-red-100 pb-1.5 flex items-center gap-1.5">
-                        <ShieldAlert className="w-4 h-4" /> Emergency Circle
-                      </h4>
-                      <div className="text-xs space-y-2 text-[#8A7A82]">
-                        <div><span className="font-semibold text-[#2A1525] block">Emergency Contact:</span> <span>{selectedMother.emergencyContact}</span></div>
-                        <div><span className="font-semibold text-[#2A1525] block">Hospital:</span> <span>{selectedMother.nearestHospital}</span></div>
-                        <div className="flex justify-between"><span className="font-semibold text-[#2A1525]">Assigned Doctor:</span> <span>{selectedMother.assignedDoctor}</span></div>
-                        <div className="flex justify-between">
-                          <span className="font-semibold text-[#2A1525]">Transport Arranged:</span>
-                          <span className={selectedMother.transportAvailable ? 'text-[#4CAF9A] font-bold' : 'text-red-500 font-bold'}>
-                            {selectedMother.transportAvailable ? 'Yes' : 'No (Requires Dispatch)'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+            <div>
+              <p className="text-xs font-semibold text-[#8A7A82] mb-1.5">Location & Address</p>
+              <LocationPicker
+                address={String(editForm.address || '')}
+                village={String(editForm.village || '')}
+                district={String(editForm.district || 'Bengaluru Rural')}
+                latitude={editForm.latitude != null ? Number(editForm.latitude) : null}
+                longitude={editForm.longitude != null ? Number(editForm.longitude) : null}
+                onChange={(loc) =>
+                  setEditForm({
+                    ...editForm,
+                    address: loc.address,
+                    village: loc.village,
+                    district: loc.district,
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                  })
+                }
+              />
+            </div>
 
-                  {/* 📈 REAL-TIME HEALTH TELEMETRY CHARTS (RECHARTS) */}
-                  <div className="bg-white border border-[#C8877A]/15 rounded-2xl p-4 space-y-4">
-                    <h4 className="font-serif text-sm font-bold text-[#2A1525] flex items-center gap-1.5">
-                      <Activity className="w-4 h-4 text-[#C8877A]" /> Telemetry Trends (Last Sync)
-                    </h4>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Heart Rate Area Chart */}
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-[#8A7A82] uppercase tracking-wider text-center">Fetal/Maternal Heart Rate (BPM)</p>
-                        <div className="h-36 bg-[#FEFAF8] rounded-xl border border-[#C8877A]/10 p-2">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={selectedMother.heartRateHistory}>
-                              <CartesianGrid strokeDasharray="3 3" stroke="#F5E8E6" />
-                              <XAxis dataKey="time" tick={{ fontSize: 9 }} stroke="#8A7A82" />
-                              <YAxis domain={[60, 130]} tick={{ fontSize: 9 }} stroke="#8A7A82" />
-                              <Tooltip contentStyle={{ fontSize: '10px' }} />
-                              <Line type="monotone" dataKey="value" stroke="#C8877A" strokeWidth={2} dot={{ r: 2 }} activeDot={{ r: 4 }} />
-                            </LineChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingMother(null)}
+                className="px-4 py-2 rounded-xl border border-[#C8877A]/20 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="px-5 py-2 rounded-xl bg-[#C8877A] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
-                      {/* Blood Pressure Line Chart */}
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-[#8A7A82] uppercase tracking-wider text-center">Blood Pressure Trend (mmHg)</p>
-                        <div className="h-36 bg-[#FEFAF8] rounded-xl border border-[#C8877A]/10 p-2">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={selectedMother.bpHistory}>
-                              <CartesianGrid strokeDasharray="3 3" stroke="#F5E8E6" />
-                              <XAxis dataKey="time" tick={{ fontSize: 9 }} stroke="#8A7A82" />
-                              <YAxis domain={[60, 170]} tick={{ fontSize: 9 }} stroke="#8A7A82" />
-                              <Tooltip contentStyle={{ fontSize: '10px' }} />
-                              <Line type="monotone" dataKey="systolic" stroke="#EF4444" strokeWidth={1.5} name="Systolic" dot={{ r: 2 }} />
-                              <Line type="monotone" dataKey="diastolic" stroke="#B8906A" strokeWidth={1.5} name="Diastolic" dot={{ r: 2 }} />
-                            </LineChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+      {/* ── DELETE CONFIRMATION MODAL WITH AUDIT NOTE ── */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A1525]/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4">
+            <div className="flex items-center gap-3 text-red-600">
+              <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-serif text-lg font-bold text-[#2A1525]">Remove Mother Record</h3>
+                <p className="text-xs text-[#8A7A82]">
+                  Removes {deleteTarget.name} from MySQL, lists, KPIs, and the live map.
+                </p>
+              </div>
+            </div>
 
-                  {/* 📜 Prescriptions & Active Drugs */}
-                  <div className="bg-white border border-[#C8877A]/15 rounded-2xl p-4 space-y-2">
-                    <h4 className="font-serif text-sm font-bold text-[#2A1525]">Active Prescriptions</h4>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {selectedMother.prescriptions.map((pill, i) => (
-                        <span key={i} className="text-xs bg-indigo-50/60 border border-indigo-100/50 text-[#C8877A] px-3 py-1.5 rounded-xl font-medium">
-                          {pill}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#2A1525]">
+                Audit Note / Reason (recorded in ASHA audit log)
+              </label>
+              <input
+                type="text"
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+                placeholder="e.g. Delivered & transferred, Duplicate record, Migrated..."
+                className="w-full px-3 py-2.5 rounded-xl border border-[#C8877A]/25 text-xs focus:outline-none focus:border-red-400"
+              />
+            </div>
 
-                  {/* 🏥 CLINICAL VISIT HISTORY (MATERNAL TIMELINE) */}
-                  <div className="bg-white border border-[#C8877A]/15 rounded-2xl p-4 space-y-4">
-                    <h4 className="font-serif text-sm font-bold text-[#2A1525]">Maternal ANC Check-in Timeline</h4>
-                    <div className="relative border-l border-[#C8877A]/25 pl-4 ml-2 space-y-4">
-                      {selectedMother.ancHistory.map((visit) => (
-                        <div key={visit.visitNum} className="relative">
-                          {/* Dot marker */}
-                          <span className={`absolute -left-[21px] top-1 w-3.5 h-3.5 rounded-full border-2 ${
-                            visit.status === 'completed'
-                              ? 'bg-[#4CAF9A] border-white'
-                              : 'bg-white border-[#C8877A] animate-pulse'
-                          }`} />
-                          
-                          <div className="text-xs">
-                            <div className="flex justify-between items-center">
-                              <span className="font-bold text-[#2A1525]">Visit #{visit.visitNum}</span>
-                              <span className="font-mono text-[#8A7A82] text-[10px]">{visit.date}</span>
-                            </div>
-                            <p className="text-[10px] text-[#8A7A82] mt-0.5">Facility: {visit.facility}</p>
-                            {visit.notes && (
-                              <p className="bg-[#FEFAF8] border border-[#C8877A]/5 p-2 rounded-lg text-[#8A7A82] italic mt-1 leading-snug">
-                                 &quot;{visit.notes}&quot;
-                              </p>
-                            )}
-                            {visit.status === 'completed' && (
-                              <div className="flex gap-4 mt-1 font-mono text-[9px] text-[#8A7A82]">
-                                <span>Weight: {visit.weight} kg</span>
-                                <span>BP Logged: {visit.bp}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteReason('');
+                }}
+                className="px-4 py-2 rounded-xl border border-[#C8877A]/20 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+                className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {deleting ? 'Removing...' : 'Confirm Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
-                </div>
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
-
-      </div>
-    </AshaShell>
+export default function MothersRegistryPage() {
+  return (
+    <Suspense fallback={<div className="py-12 text-center text-xs text-[#8A7A82]">Loading mothers registry...</div>}>
+      <MothersRegistryContent />
+    </Suspense>
   );
 }

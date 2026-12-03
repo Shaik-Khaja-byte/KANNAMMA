@@ -37,18 +37,29 @@ export interface Mother {
   altPhone: string;
   address: string;
   village: string;
+  subCenter?: string;
+  hamlet?: string;
   district: string;
+  latitude?: number | null;
+  longitude?: number | null;
   aadhaar?: string;
+  gravida?: number;
+  parity?: number;
+  lmp?: string;
+  edd?: string;
+  existingConditions?: string;
   bloodGroup: string;
   hbLevel: number; // Hemoglobin
+  weight?: number;
+  glucoseLevel?: number;
   riskLevel: RiskLevel;
   riskScore: number; // percentage
   missedCheckins: number;
   missedMedsCount: number;
+  ifaTabletsGiven?: number;
+  ttDoses?: number;
+  ancVisitsCompleted?: number;
   lastSync: string;
-  ringConnected: boolean;
-  ringBattery: number;
-  ringSignal: 'strong' | 'weak' | 'none';
   nextANC: string;
   aiRiskExplanation: string;
   doctorNotes?: string;
@@ -56,11 +67,14 @@ export interface Mother {
   nearestHospital: string;
   assignedDoctor: string;
   transportAvailable: boolean;
-  bp?: string; // Raw BP string from form input (e.g. "120/80"), parsed into bpHistory
-  heartRateHistory: VitalReading[];
-  bpHistory: BPReading[];
-  ancHistory: ANCVisit[];
+  bp?: string;
   prescriptions: string[];
+  dangerSigns?: string[];
+  symptomNotes?: string;
+  previousComplications?: string;
+  ifaAdherence?: 'Taking regularly' | 'Irregular' | 'Not started';
+  labsPending?: boolean;
+  updatedAt?: string;
 }
 
 export interface AshaProfile {
@@ -107,307 +121,6 @@ export interface EmergencyLog {
   doctorName: string;
 }
 
-// ── MOCK DATA INSTANCES ─────────────────────
-
-export const ashaProfile: AshaProfile = {
-  name: 'Meena R',
-  id: 'ASHA-560082',
-  region: 'Ramapura Rural Sector',
-  sector: 'Sector A-3',
-  mothersCount: 18,
-  online: true,
-  avatarText: 'MR',
-};
-
-export const mockMothers: Mother[] = [
-  {
-    id: 'm1',
-    name: 'Priya Sharma',
-    age: 26,
-    week: 28,
-    husbandName: 'Rajesh Sharma',
-    phone: '+91-98450-11223',
-    altPhone: '+91-98450-44556',
-    address: 'House 42, Cross 3, Gandhi Nagar',
-    village: 'Hosur',
-    district: 'Bengaluru Rural',
-    aadhaar: '5420-1192-3841',
-    bloodGroup: 'O+',
-    hbLevel: 10.4,
-    riskLevel: 'yellow',
-    riskScore: 42,
-    missedCheckins: 2,
-    missedMedsCount: 1,
-    lastSync: '5 mins ago',
-    ringConnected: true,
-    ringBattery: 82,
-    ringSignal: 'strong',
-    nextANC: 'June 15, 2025',
-    aiRiskExplanation: 'Mild gestational hypertension flagged. Systolic BP trending upwards (134/86 mmHg over 48 hours). Sleep patterns show mild disturbance, averages 6.2 hours.',
-    doctorNotes: 'BP checks twice weekly. Advise low sodium diet. Iron and folic acid adherence is critical.',
-    emergencyContact: 'Rajesh Sharma (Husband) - +91-98450-11223',
-    nearestHospital: 'Hosur Primary Health Centre (PHC)',
-    assignedDoctor: 'Dr. Lakshmi (OB-GYN)',
-    transportAvailable: true,
-    heartRateHistory: [
-      { time: '08:00', value: 72 },
-      { time: '10:00', value: 76 },
-      { time: '12:00', value: 85 },
-      { time: '14:00', value: 82 },
-      { time: '16:00', value: 89 },
-      { time: '18:00', value: 80 },
-    ],
-    bpHistory: [
-      { time: 'Mon', systolic: 122, diastolic: 80 },
-      { time: 'Tue', systolic: 126, diastolic: 82 },
-      { time: 'Wed', systolic: 130, diastolic: 84 },
-      { time: 'Thu', systolic: 134, diastolic: 86 },
-    ],
-    ancHistory: [
-      { visitNum: 1, date: 'Jan 15, 2025', status: 'completed', facility: 'Hosur PHC', weight: 58, bp: '110/70', notes: 'Dating scan complete. Normal pregnancy.' },
-      { visitNum: 2, date: 'Feb 17, 2025', status: 'completed', facility: 'Hosur PHC', weight: 60, bp: '114/72', notes: 'NT scan clear.' },
-      { visitNum: 3, date: 'Mar 15, 2025', status: 'completed', facility: 'Hosur PHC', weight: 61, bp: '118/76', notes: 'Regular check.' },
-      { visitNum: 4, date: 'Apr 18, 2025', status: 'completed', facility: 'Hosur PHC', weight: 62.5, bp: '120/78', notes: 'Anomaly scan completed. Fetal growth on track.' },
-      { visitNum: 5, date: 'May 19, 2025', status: 'completed', facility: 'City Maternity Hospital', weight: 64, bp: '128/82', notes: 'Blood sugar normal. Mild swelling reported in feet.' },
-      { visitNum: 6, date: 'June 15, 2025', status: 'upcoming', facility: 'Hosur PHC' },
-    ],
-    prescriptions: ['Folic Acid (5mg) - 1x Daily (Morning)', 'Iron + Vit C - 1x Daily (Night)', 'Calcium - 1x Daily (Afternoon)'],
-  },
-  {
-    id: 'm2',
-    name: 'Sujata Gowda',
-    age: 31,
-    week: 32,
-    husbandName: 'Kiran Gowda',
-    phone: '+91-99801-77889',
-    altPhone: '+91-99801-44332',
-    address: 'Near Temple, Ramapura Main Road',
-    village: 'Ramapura',
-    district: 'Bengaluru Rural',
-    aadhaar: '8910-4451-2230',
-    bloodGroup: 'B+',
-    hbLevel: 9.1,
-    riskLevel: 'red',
-    riskScore: 88,
-    missedCheckins: 0,
-    missedMedsCount: 0,
-    lastSync: '2 mins ago',
-    ringConnected: true,
-    ringBattery: 91,
-    ringSignal: 'strong',
-    nextANC: 'May 28, 2025',
-    aiRiskExplanation: 'CRITICAL WARNING: Severe pre-eclampsia indicators. BP spiked to 162/104 mmHg. Heart rate variability (HRV) shows severe physiological stress. Patient reported zero baby movement in the last 6 hours.',
-    doctorNotes: 'EMERGENCY: Immediate transport to District Hospital required if BP > 160/100 or fetal distress. Administer MgSO4 as per protocol.',
-    emergencyContact: 'Kiran Gowda (Husband) - +91-99801-77889',
-    nearestHospital: 'City Maternity & District Hospital',
-    assignedDoctor: 'Dr. Srinivasan (Radiologist & OB Care)',
-    transportAvailable: false, // ambulance requested
-    heartRateHistory: [
-      { time: '08:00', value: 92 },
-      { time: '10:00', value: 98 },
-      { time: '12:00', value: 104 },
-      { time: '14:00', value: 112 },
-      { time: '16:00', value: 108 },
-      { time: '18:00', value: 115 },
-    ],
-    bpHistory: [
-      { time: 'Mon', systolic: 140, diastolic: 92 },
-      { time: 'Tue', systolic: 145, diastolic: 96 },
-      { time: 'Wed', systolic: 154, diastolic: 100 },
-      { time: 'Thu', systolic: 162, diastolic: 104 },
-    ],
-    ancHistory: [
-      { visitNum: 1, date: 'Jan 10, 2025', status: 'completed', facility: 'Ramapura PHC', weight: 64, bp: '120/80' },
-      { visitNum: 2, date: 'Feb 12, 2025', status: 'completed', facility: 'Ramapura PHC', weight: 66, bp: '128/84' },
-      { visitNum: 3, date: 'Mar 18, 2025', status: 'completed', facility: 'Ramapura PHC', weight: 67, bp: '135/88' },
-      { visitNum: 4, date: 'Apr 20, 2025', status: 'completed', facility: 'City District Hospital', weight: 69, bp: '142/92', notes: 'Identified as pre-eclampsia risk.' },
-      { visitNum: 5, date: 'May 28, 2025', status: 'upcoming', facility: 'City District Hospital' },
-    ],
-    prescriptions: ['Labetalol (100mg) - 2x Daily', 'Calcium Supplements - 1x Daily', 'Iron Supplements - 1x Daily'],
-  },
-  {
-    id: 'm3',
-    name: 'Amanya Reddy',
-    age: 23,
-    week: 16,
-    husbandName: 'Venkat Reddy',
-    phone: '+91-97430-88771',
-    altPhone: '+91-97430-44331',
-    address: 'Agric Clinic Road, Ward 2',
-    village: 'Kanakapura',
-    district: 'Ramanagara',
-    aadhaar: '1290-3841-8972',
-    bloodGroup: 'A+',
-    hbLevel: 12.1,
-    riskLevel: 'green',
-    riskScore: 12,
-    missedCheckins: 0,
-    missedMedsCount: 0,
-    lastSync: '1 hour ago',
-    ringConnected: true,
-    ringBattery: 76,
-    ringSignal: 'strong',
-    nextANC: 'June 2, 2025',
-    aiRiskExplanation: 'Vitals stable. Continuous temperature, heart rate, and sleep indicators are all within nominal clinical reference ranges. High medicine adherence logged.',
-    doctorNotes: 'Normal pregnancy progression. Continue routine prenatal care and standard vitamins.',
-    emergencyContact: 'Venkat Reddy (Husband) - +91-97430-88771',
-    nearestHospital: 'Kanakapura Taluk Hospital',
-    assignedDoctor: 'Dr. Lakshmi (OB-GYN)',
-    transportAvailable: true,
-    heartRateHistory: [
-      { time: '08:00', value: 70 },
-      { time: '10:00', value: 72 },
-      { time: '12:00', value: 74 },
-      { time: '14:00', value: 73 },
-      { time: '16:00', value: 75 },
-      { time: '18:00', value: 71 },
-    ],
-    bpHistory: [
-      { time: 'Mon', systolic: 110, diastolic: 70 },
-      { time: 'Tue', systolic: 112, diastolic: 72 },
-      { time: 'Wed', systolic: 114, diastolic: 74 },
-      { time: 'Thu', systolic: 115, diastolic: 75 },
-    ],
-    ancHistory: [
-      { visitNum: 1, date: 'Feb 15, 2025', status: 'completed', facility: 'Kanakapura PHC', weight: 51, bp: '110/70' },
-      { visitNum: 2, date: 'Mar 20, 2025', status: 'completed', facility: 'Kanakapura PHC', weight: 53, bp: '112/72' },
-      { visitNum: 3, date: 'June 2, 2025', status: 'upcoming', facility: 'Kanakapura PHC' },
-    ],
-    prescriptions: ['Folic Acid (5mg) - 1x Daily', 'Calcium - 1x Daily'],
-  },
-  {
-    id: 'm4',
-    name: 'Kavitha Raj',
-    age: 28,
-    week: 24,
-    husbandName: 'Raj Kumar',
-    phone: '+91-96541-22998',
-    altPhone: '+91-96541-11887',
-    address: 'Post Office Block, Near Water Tank',
-    village: 'Hosur',
-    district: 'Bengaluru Rural',
-    aadhaar: '3812-7729-1092',
-    bloodGroup: 'B-',
-    hbLevel: 8.4,
-    riskLevel: 'yellow',
-    riskScore: 54,
-    missedCheckins: 3,
-    missedMedsCount: 4,
-    lastSync: '12 hours ago (Sync Warning)',
-    ringConnected: false,
-    ringBattery: 0,
-    ringSignal: 'none',
-    nextANC: 'June 8, 2025',
-    aiRiskExplanation: 'Moderate anemia detected (Hb: 8.4 g/dL). Compliance metrics indicate 4 missed iron supplements in the last 7 days. Ring has not synced for 12 hours (possible battery depleted).',
-    doctorNotes: 'Urge patient to take double dose of iron if tolerated or schedule IV iron infusion. Investigate ring sync status.',
-    emergencyContact: 'Raj Kumar (Husband) - +91-96541-22998',
-    nearestHospital: 'Hosur PHC',
-    assignedDoctor: 'Dr. Lakshmi (OB-GYN)',
-    transportAvailable: true,
-    heartRateHistory: [
-      { time: '08:00', value: 80 },
-      { time: '10:00', value: 82 },
-      { time: '12:00', value: 85 },
-      { time: '14:00', value: 92 },
-      { time: '16:00', value: 90 },
-      { time: '18:00', value: 87 },
-    ],
-    bpHistory: [
-      { time: 'Mon', systolic: 118, diastolic: 76 },
-      { time: 'Tue', systolic: 120, diastolic: 78 },
-      { time: 'Wed', systolic: 116, diastolic: 74 },
-      { time: 'Thu', systolic: 118, diastolic: 76 },
-    ],
-    ancHistory: [
-      { visitNum: 1, date: 'Dec 12, 2024', status: 'completed', facility: 'Hosur PHC', weight: 62, bp: '110/70' },
-      { visitNum: 2, date: 'Jan 15, 2025', status: 'completed', facility: 'Hosur PHC', weight: 63.5, bp: '112/72' },
-      { visitNum: 3, date: 'Feb 20, 2025', status: 'completed', facility: 'Hosur PHC', weight: 65, bp: '116/74' },
-      { visitNum: 4, date: 'Mar 24, 2025', status: 'completed', facility: 'Hosur PHC', weight: 66.2, bp: '118/76', notes: 'Diagnosed with moderate nutritional anemia.' },
-      { visitNum: 5, date: 'June 8, 2025', status: 'upcoming', facility: 'Hosur PHC' },
-    ],
-    prescriptions: ['Iron (100mg) - 2x Daily', 'Calcium - 1x Daily', 'Vitamin C - 1x Daily'],
-  },
-  {
-    id: 'm5',
-    name: 'Radha Naik',
-    age: 33,
-    week: 20,
-    husbandName: 'Prasad Naik',
-    phone: '+91-91234-56789',
-    altPhone: '+91-91234-98765',
-    address: 'Golla colony, Sector 4',
-    village: 'Kanakapura',
-    district: 'Ramanagara',
-    aadhaar: '4560-8912-3401',
-    bloodGroup: 'AB+',
-    hbLevel: 11.0,
-    riskLevel: 'red',
-    riskScore: 78,
-    missedCheckins: 1,
-    missedMedsCount: 3,
-    lastSync: '10 mins ago',
-    ringConnected: true,
-    ringBattery: 64,
-    ringSignal: 'strong',
-    nextANC: 'May 30, 2025',
-    aiRiskExplanation: 'Uncontrolled Gestational Diabetes Mellitus (GDM). Ring temperature and activity charts indicate metabolic instability. Fasting blood sugar log shows 142 mg/dL. 3 missed Metformin doses this week.',
-    doctorNotes: 'Urgent endocrinology review. Switch to insulin if oral meds fail. strict diet control.',
-    emergencyContact: 'Prasad Naik (Husband) - +91-91234-56789',
-    nearestHospital: 'Kanakapura Taluk Hospital',
-    assignedDoctor: 'Dr. Srinivasan (OB-GYN)',
-    transportAvailable: true,
-    heartRateHistory: [
-      { time: '08:00', value: 85 },
-      { time: '10:00', value: 88 },
-      { time: '12:00', value: 92 },
-      { time: '14:00', value: 95 },
-      { time: '16:00', value: 91 },
-      { time: '18:00', value: 89 },
-    ],
-    bpHistory: [
-      { time: 'Mon', systolic: 128, diastolic: 82 },
-      { time: 'Tue', systolic: 132, diastolic: 84 },
-      { time: 'Wed', systolic: 130, diastolic: 82 },
-      { time: 'Thu', systolic: 135, diastolic: 88 },
-    ],
-    ancHistory: [
-      { visitNum: 1, date: 'Jan 8, 2025', status: 'completed', facility: 'Kanakapura PHC', weight: 70, bp: '120/80' },
-      { visitNum: 2, date: 'Feb 12, 2025', status: 'completed', facility: 'Kanakapura PHC', weight: 71.5, bp: '124/82' },
-      { visitNum: 3, date: 'Mar 15, 2025', status: 'completed', facility: 'Kanakapura Taluk Hospital', weight: 73, bp: '128/82', notes: 'GDM diagnosed.' },
-      { visitNum: 4, date: 'May 30, 2025', status: 'upcoming', facility: 'Kanakapura Taluk Hospital' },
-    ],
-    prescriptions: ['Metformin (500mg) - 2x Daily', 'Folic Acid - 1x Daily', 'Iron - 1x Daily'],
-  },
-];
-
-export const villageClusters: VillageCluster[] = [
-  { id: 'vc1', name: 'Ramapura', totalMothers: 8, highRiskMothers: 2, emergencies: 1, x: 25, y: 35, phcName: 'Ramapura PHC' },
-  { id: 'vc2', name: 'Hosur', totalMothers: 6, highRiskMothers: 2, emergencies: 0, x: 65, y: 25, phcName: 'Hosur PHC' },
-  { id: 'vc3', name: 'Kanakapura', totalMothers: 4, highRiskMothers: 1, emergencies: 0, x: 45, y: 70, phcName: 'Kanakapura Taluk Hospital' },
-];
-
-export const initialTasks: DailyTask[] = [
-  { id: 't1', motherId: 'm2', motherName: 'Sujata Gowda', type: 'visit', title: 'Critical Home Visit', description: 'Urgent pre-eclampsia home visit, check BP manually and administer MgSO4 if ordered.', completed: false, priority: 'high' },
-  { id: 't2', motherId: 'm4', motherName: 'Kavitha Raj', type: 'ring-sync', title: 'Check Ring Connectivity', description: 'Ring has not synced in 12 hours. Visit home and inspect charger/ring status.', completed: false, priority: 'medium' },
-  { id: 't3', motherId: 'm1', motherName: 'Priya Sharma', type: 'lab', title: 'Deliver Urine Report Strip', description: 'Collect spot urine test for proteinuria and report findings to doctor.', completed: false, priority: 'high' },
-  { id: 't4', motherId: 'm3', motherName: 'Amanya Reddy', type: 'meds', title: 'Routine Supplement Verification', description: 'Verify folic acid and calcium compliance. Standard check.', completed: true, priority: 'low' },
-  { id: 't5', motherId: 'm5', motherName: 'Radha Naik', type: 'vitals', title: 'Log Blood Glucose Level', description: 'Log fasting and postprandial glucose levels after lunch.', completed: false, priority: 'high' },
-];
-
-export const initialEmergencies: EmergencyLog[] = [
-  {
-    id: 'e1',
-    motherId: 'm2',
-    motherName: 'Sujata Gowda',
-    village: 'Ramapura',
-    trigger: 'Extreme Hypertension (162/104 mmHg) + No Fetal Movement (6h)',
-    timestamp: '19:15 (18 mins ago)',
-    status: 'dispatched',
-    ambulanceETA: '8 mins (ETA)',
-    doctorName: 'Dr. Srinivasan',
-  },
-];
-
 // ── TRANSLATIONS FOR 5 REGIONAL LANGUAGES ──
 
 export const translations: Record<Language, Record<string, string>> = {
@@ -424,6 +137,7 @@ export const translations: Record<Language, Record<string, string>> = {
     messages: 'Reminders & Audio',
     settings: 'System Settings',
     addMother: 'Add Mother',
+    appointDoctor: 'Appoint a Doctor',
     online: 'Online',
     offline: 'Offline Mode',
     syncing: 'Syncing...',
@@ -438,7 +152,9 @@ export const translations: Record<Language, Record<string, string>> = {
     reviewToday: 'Review Today',
     stable: 'Stable Vitals',
     taskEngine: 'Daily Tasks',
+    dailyTasks: 'Daily Tasks',
     geoCluster: 'Village Clusters',
+    villageClusters: 'Mothers Map & Clusters',
     voiceAssistant: 'Voice Onboarding',
     listening: 'Listening to speech...',
     processingVoice: 'Analyzing audio (NLP)...',
@@ -447,6 +163,7 @@ export const translations: Record<Language, Record<string, string>> = {
     missedANC: 'Missed ANC Visits',
     emergencies: 'Emergency Alerts',
     followups: 'Pending Followups',
+    pendingFollowups: 'Pending Followups',
     todayVisits: 'Today Visits',
     secPersonal: '1. Personal Details',
     secPregnancy: '2. Pregnancy Details',

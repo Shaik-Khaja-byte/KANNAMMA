@@ -1,15 +1,21 @@
 'use client';
 
 import React, { useState } from 'react';
+import { usePathname } from 'next/navigation';
 import DoctorSidebar from './DoctorSidebar';
 import DoctorTopBar from './DoctorTopBar';
 
 export default function DoctorShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  if (pathname === '/doctor/login') {
+    return <>{children}</>;
+  }
 
   return (
     <div className="flex h-screen bg-[#FEFAF8] text-[#2A1525] overflow-hidden font-sans">
-      {/* Desktop Sidebar Sidebar */}
+      {/* Desktop Sidebar */}
       <div className="hidden lg:flex lg:flex-shrink-0 h-full">
         <DoctorSidebar />
       </div>

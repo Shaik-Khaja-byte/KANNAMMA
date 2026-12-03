@@ -13,7 +13,7 @@ import {
 
 function DigitalPrescriptionForm() {
   const { t } = useLanguage();
-  const { patients, addPrescription } = useDoctorData();
+  const { patients, addPrescription, doctorProfile } = useDoctorData();
   const searchParams = useSearchParams();
 
   // Patient Selection state
@@ -254,13 +254,13 @@ function DigitalPrescriptionForm() {
             {/* Letterhead */}
             <div className="text-center border-b border-[#C8877A]/15 pb-4 space-y-1">
               <h3 className="font-serif text-lg font-bold text-[#2A1525] uppercase tracking-wide">
-                Nelamangala Maternity Hub
+                {doctorProfile?.hospital_name || 'Maternity Referral Hospital'}
               </h3>
               <p className="text-[10px] text-[#2A1525]/60 font-semibold uppercase tracking-wider">
                 Clinical Obstetric Service Network
               </p>
               <p className="text-[9px] text-[#2A1525]/50">
-                Dr. Shreya Roy, Senior OB-GYN • Reg No: KMC-88741
+                {doctorProfile?.name || 'Attending Doctor'}, {doctorProfile?.specialization || 'OB-GYN Specialist'}
               </p>
             </div>
 
@@ -333,10 +333,10 @@ function DigitalPrescriptionForm() {
               </div>
               <div className="text-right flex flex-col">
                 <span className="font-serif text-[#C8877A] font-bold text-sm italic">
-                  Dr. Shreya Roy
+                  {doctorProfile?.name || 'Attending Doctor'}
                 </span>
                 <span className="text-[9px] text-[#2A1525]/60 font-semibold uppercase mt-0.5">
-                  Gynecologist Specialist
+                  {doctorProfile?.specialization || 'Gynecologist Specialist'}
                 </span>
               </div>
             </div>

@@ -16,9 +16,7 @@ export default function ConsultationsDesk() {
   const { t, language } = useLanguage();
   const { patients, consultations, addConsultationNote } = useDoctorData();
 
-  const [selectedPatientId, setSelectedPatientId] = useState(
-    patients.length > 0 ? patients[0].id : ''
-  );
+  const [selectedPatientId, setSelectedPatientId] = useState('');
   const [noteText, setNoteText] = useState('');
   const [recommendations, setRecommendations] = useState('');
   const [followUpWeeks, setFollowUpWeeks] = useState(2);
@@ -26,6 +24,12 @@ export default function ConsultationsDesk() {
   const [recordingTimer, setRecordingTimer] = useState(0);
   const [dictationLanguage, setDictationLanguage] = useState(language);
   const [successMsg, setSuccessMsg] = useState(false);
+
+  useEffect(() => {
+    if (!selectedPatientId && patients.length > 0) {
+      setSelectedPatientId(patients[0].id);
+    }
+  }, [patients, selectedPatientId]);
 
   // Filter consultations for selected patient
   const patientConsultations = consultations.filter((c) => c.patientId === selectedPatientId);

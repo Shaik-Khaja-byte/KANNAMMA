@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../components/LanguageContext';
 import { useDoctorData } from '../components/DoctorDataContext';
 import {
@@ -15,10 +15,14 @@ import {
 export default function EmergencyWard() {
   const { t } = useLanguage();
   const { referrals, updateReferralStatus } = useDoctorData();
-  const [selectedReferralId, setSelectedReferralId] = useState<string>(
-    referrals.length > 0 ? referrals[0].id : ''
-  );
+  const [selectedReferralId, setSelectedReferralId] = useState<string>('');
   const [newLogText, setNewLogText] = useState('');
+
+  useEffect(() => {
+    if (!selectedReferralId && referrals.length > 0) {
+      setSelectedReferralId(referrals[0].id);
+    }
+  }, [referrals, selectedReferralId]);
 
   const selectedReferral = referrals.find((r) => r.id === selectedReferralId);
 

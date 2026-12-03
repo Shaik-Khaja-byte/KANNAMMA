@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 export default function AncAnalytics() {
-  const { mothers } = useAncData();
+  const { mothers, checkups, referrals } = useAncData();
   const { t } = useLanguage();
   const [mounted, setMounted] = useState(false);
 
@@ -28,13 +28,19 @@ export default function AncAnalytics() {
     );
   }
 
-  // 1. Calculate Pregnancies by Village
-  const villageData = ['Hosur', 'Ramapura', 'Kanakapura', 'Nelamangala'].map(v => {
-    return {
-      name: v,
-      count: mothers.filter(m => m.village === v).length,
-    };
-  });
+  const totalMothers = mothers.length;
+  const safeTotal = Math.max(totalMothers, 1);
+
+  // 1. Dynamic Pregnancies by Area / Village from live DB mothers
+  const villageCounts = mothers.reduce<Record<string, number>>((acc, m) => {
+    const label = (m.village || m.district || 'Area N/A').trim();
+    acc[label] = (acc[label] || 0) + 1;
+    return acc;
+  }, {});
+  const villageData = Object.entries(villageCounts)
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
 
   // 2. Calculate Trimester Distribution
   const trim1 = mothers.filter(m => m.week >= 1 && m.week <= 13).length;
@@ -47,26 +53,49 @@ export default function AncAnalytics() {
     { name: 'Trimester 3 (Wk 27+)', value: trim3, color: '#2A1525' }
   ];
 
-  // 3. Clinical Anomalies Trends (Simulated over months for clinical realism)
+  // 3. Real Clinical Anomalies across ANC Checkup Milestones + Live Cohort
+  const stages = ['ANC-1', 'ANC-2', 'ANC-3', 'ANC-4'];
   const anomaliesTrendData = [
-    { month: 'Jan', anemia: 4, hypertension: 1, diabetes: 2 },
-    { month: 'Feb', anemia: 5, hypertension: 2, diabetes: 2 },
-    { month: 'Mar', anemia: 6, hypertension: 1, diabetes: 3 },
-    { month: 'Apr', anemia: 4, hypertension: 3, diabetes: 4 },
-    { month: 'May', anemia: mothers.filter(m => m.hbLevel < 10.5).length, hypertension: mothers.filter(m => m.bp.split('/').map(Number)[0] > 130).length, diabetes: mothers.filter(m => m.glucoseLevel > 120).length }
+    ...stages.map(stage => {
+      const stageRows = checkups.filter(c => (c.visit_stage || '').toUpperCase().startsWith(stage));
+      return {
+        label: stage,
+        anemia: stageRows.filter(c => c.hb_level !== null && c.hb_level < 10.5).length,
+        hypertension: stageRows.filter(c => c.bp_systolic >= 140 || c.bp_diastolic >= 90).length,
+        diabetes: stageRows.filter(c => c.blood_glucose !== null && c.blood_glucose >= 140).length,
+      };
+    }),
+    {
+      label: 'Cohort',
+      anemia: mothers.filter(m => m.hbLevel > 0 && m.hbLevel < 10.5).length,
+      hypertension: mothers.filter(m => {
+        const [sys, dia] = (m.bp || '120/80').split('/').map(Number);
+        return sys >= 140 || dia >= 90;
+      }).length,
+      diabetes: mothers.filter(m => m.glucoseLevel >= 140).length,
+    }
   ];
 
-  // 4. ANC Attendance Index (compliance rate trends)
-  const complianceData = [
-    { month: 'Jan', index: 78 },
-    { month: 'Feb', index: 82 },
-    { month: 'Mar', index: 85 },
-    { month: 'Apr', index: 89 },
-    { month: 'May', index: Math.round(mothers.reduce((acc, m) => acc + m.complianceRate, 0) / mothers.length) }
-  ];
+  // 4. Real ANC Milestone Completion % across Cohort
+  const complianceData = stages.map((stage, idx) => ({
+    label: stage,
+    index: totalMothers > 0
+      ? Math.round((mothers.filter(m => m.ancVisitsCompleted >= idx + 1).length / totalMothers) * 100)
+      : 0,
+  }));
 
   const totalHighRisk = mothers.filter(m => m.riskLevel === 'red').length;
   const totalModerateRisk = mothers.filter(m => m.riskLevel === 'yellow').length;
+  const riskIndex = totalMothers > 0
+    ? ((totalHighRisk * 3 + totalModerateRisk * 1.5) / totalMothers).toFixed(1)
+    : '0.0';
+  const avgAdherence = totalMothers > 0
+    ? Math.round(mothers.reduce((acc, m) => acc + m.complianceRate, 0) / safeTotal)
+    : 0;
+  const activeReferralsCount = referrals.filter(r => r.status !== 'admitted').length;
+  const avgReferralEta = referrals.length > 0
+    ? Math.round(referrals.reduce((s, r) => s + (r.etaMinutes || 25), 0) / referrals.length)
+    : null;
 
   return (
     <div className="space-y-6">
@@ -86,25 +115,33 @@ export default function AncAnalytics() {
           <span className="text-[9px] font-bold text-[#8A7A82] uppercase tracking-wider block">Epidemiological Risk Index</span>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-xl font-bold text-[#2A1525] font-mono">
-              {((totalHighRisk * 3 + totalModerateRisk * 1.5) / mothers.length).toFixed(1)}
+              {riskIndex}
             </span>
-            <span className="text-[10px] text-red-600 bg-red-50 px-1.5 py-0.5 rounded font-mono font-bold">Elevated Risk Vector</span>
+            <span className="text-[10px] text-red-600 bg-red-50 px-1.5 py-0.5 rounded font-mono font-bold">
+              {totalHighRisk} High / {totalModerateRisk} Mod
+            </span>
           </div>
         </div>
         <div className="bg-white border border-[#C8877A]/10 p-4 rounded-xl shadow-sm">
           <span className="text-[9px] font-bold text-[#8A7A82] uppercase tracking-wider block">Average Supplement Adherence</span>
           <div className="flex items-baseline gap-2 mt-1">
             <span className="text-xl font-bold text-green-600 font-mono">
-              {Math.round(mothers.reduce((acc, m) => acc + m.complianceRate, 0) / mothers.length)}%
+              {avgAdherence}%
             </span>
-            <span className="text-[10px] text-green-700 bg-green-50 px-1.5 py-0.5 rounded font-mono font-bold">Liaison Optimal</span>
+            <span className="text-[10px] text-green-700 bg-green-50 px-1.5 py-0.5 rounded font-mono font-bold">
+              {checkups.length} Checkups Logged
+            </span>
           </div>
         </div>
         <div className="bg-white border border-[#C8877A]/10 p-4 rounded-xl shadow-sm">
-          <span className="text-[9px] font-bold text-[#8A7A82] uppercase tracking-wider block">Referral Turnaround Time</span>
+          <span className="text-[9px] font-bold text-[#8A7A82] uppercase tracking-wider block">Emergency Referral SLA</span>
           <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-xl font-bold text-[#2A1525] font-mono">18 mins</span>
-            <span className="text-[10px] text-[#C8877A] font-mono">Target &lt; 25 mins</span>
+            <span className="text-xl font-bold text-[#2A1525] font-mono">
+              {avgReferralEta !== null ? `${avgReferralEta} mins` : '0 SOS'}
+            </span>
+            <span className="text-[10px] text-[#C8877A] font-mono">
+              {activeReferralsCount} active transit(s)
+            </span>
           </div>
         </div>
       </div>
@@ -119,16 +156,22 @@ export default function AncAnalytics() {
             {t('villagepregnancy')}
           </h3>
           <div className="h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={villageData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <XAxis dataKey="name" stroke="#8A7A82" fontSize={10} tickLine={false} />
-                <YAxis stroke="#8A7A82" fontSize={10} tickLine={false} allowDecimals={false} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#1C0B18', color: '#FEFAF8', borderRadius: '12px', fontSize: '11px', border: 'none' }}
-                />
-                <Bar dataKey="count" fill="#C8877A" radius={[4, 4, 0, 0]} barSize={24} />
-              </BarChart>
-            </ResponsiveContainer>
+            {totalMothers === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#8A7A82]">
+                No registered mothers in database yet.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={villageData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <XAxis dataKey="name" stroke="#8A7A82" fontSize={10} tickLine={false} />
+                  <YAxis stroke="#8A7A82" fontSize={10} tickLine={false} allowDecimals={false} />
+                  <Tooltip 
+                    contentStyle={{ backgroundColor: '#1C0B18', color: '#FEFAF8', borderRadius: '12px', fontSize: '11px', border: 'none' }}
+                  />
+                  <Bar dataKey="count" fill="#C8877A" radius={[4, 4, 0, 0]} barSize={24} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -184,7 +227,7 @@ export default function AncAnalytics() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={anomaliesTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#FEFAF8" />
-                <XAxis dataKey="month" stroke="#8A7A82" fontSize={10} tickLine={false} />
+                <XAxis dataKey="label" stroke="#8A7A82" fontSize={10} tickLine={false} />
                 <YAxis stroke="#8A7A82" fontSize={10} tickLine={false} allowDecimals={false} />
                 <Tooltip 
                   contentStyle={{ backgroundColor: '#1C0B18', color: '#FEFAF8', borderRadius: '12px', fontSize: '11px', border: 'none' }}
@@ -213,12 +256,12 @@ export default function AncAnalytics() {
                     <stop offset="95%" stopColor="#C8877A" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="month" stroke="#8A7A82" fontSize={10} tickLine={false} />
+                <XAxis dataKey="label" stroke="#8A7A82" fontSize={10} tickLine={false} />
                 <YAxis stroke="#8A7A82" fontSize={10} tickLine={false} unit="%" />
                 <Tooltip 
                   contentStyle={{ backgroundColor: '#1C0B18', color: '#FEFAF8', borderRadius: '12px', fontSize: '11px', border: 'none' }}
                 />
-                <Area type="monotone" dataKey="index" name="Compliance Index" stroke="#C8877A" fillOpacity={1} fill="url(#colorCompliance)" strokeWidth={1.5} />
+                <Area type="monotone" dataKey="index" name="Milestone Coverage" stroke="#C8877A" fillOpacity={1} fill="url(#colorCompliance)" strokeWidth={1.5} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

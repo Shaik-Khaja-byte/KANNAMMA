@@ -2,795 +2,735 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import {
-  Mic,
+  User,
+  HeartPulse,
+  Baby,
+  ShieldCheck,
   ArrowRight,
   ArrowLeft,
-  Save,
-  CheckCircle,
-  X,
-  FileCheck,
-  UserPlus,
+  CheckCircle2,
   Loader2
 } from 'lucide-react';
-import AshaShell from '../components/AshaShell';
-import { useLanguage } from '../components/LanguageContext';
 import { useOffline } from '../components/OfflineContext';
-import Waveform from '../components/Waveform';
-import { voiceNLPSamples, Language } from '../data';
+import LocationPicker from '../components/LocationPicker';
+import DangerSignSelector from '@/components/DangerSignSelector';
+import { MATERNAL_DANGER_SIGNS } from '@/lib/clinicalRiskEngine';
 
-export default function AshaAddMother() {
-  const { t, lang } = useLanguage();
-  const { addMotherOffline, isOffline } = useOffline();
+function calculateEddAndWeek(lmp: string): { edd: string; week: number } {
+  if (!lmp) return { edd: '', week: 20 };
+  const lmpDate = new Date(lmp);
+  if (isNaN(lmpDate.getTime())) return { edd: '', week: 20 };
 
-  // Wizard state
+  const eddDate = new Date(lmpDate);
+  eddDate.setDate(eddDate.getDate() + 280);
+  const edd = eddDate.toISOString().split('T')[0];
+
+  const diffDays = Math.floor((Date.now() - lmpDate.getTime()) / (1000 * 60 * 60 * 24));
+  const week = Math.max(1, Math.min(42, Math.floor(diffDays / 7) || 1));
+  return { edd, week };
+}
+
+export default function AddMotherPage() {
+  const router = useRouter();
+  const { addMotherOffline } = useOffline();
+
   const [step, setStep] = useState(1);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSavedOffline, setIsSavedOffline] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savedMother, setSavedMother] = useState<{ id: string; name: string } | null>(null);
 
-  // Form Field State
-  const [formData, setFormData] = useState({
+  const [form, setForm] = useState({
     name: '',
-    age: '',
+    age: 24,
     husbandName: '',
     phone: '',
     altPhone: '',
     address: '',
     village: '',
+    subCenter: '',
+    hamlet: '',
     district: 'Bengaluru Rural',
+    latitude: null as number | null,
+    longitude: null as number | null,
     aadhaar: '',
-    
-    week: '20',
-    gravida: '1',
-    prevHistory: 'None',
-    lmp: '2025-01-10',
-    nextANC: '2025-06-15',
+    lmp: '',
+    edd: '',
+    week: 20,
+    gravida: 1,
+    parity: 0,
     existingConditions: 'None',
-    riskLevel: 'green' as 'green' | 'yellow' | 'red',
-
-    bloodGroup: 'O+',
-    hbLevel: '11.5',
+    ancVisitsCompleted: 0,
+    nextANC: '',
     bp: '120/80',
-    weight: '60',
-    diabetes: 'No',
-    allergies: 'None',
-    prescriptions: 'Folic acid 5mg',
-
+    hbLevel: 11.2,
+    weight: 56,
+    glucoseLevel: 95,
+    bloodGroup: 'O+',
+    ifaTabletsGiven: 30,
+    ttDoses: 1,
     emergencyContact: '',
-    nearestHospital: 'Hosur PHC',
-    assignedDoctor: 'Dr. Lakshmi (OB-GYN)',
+    nearestHospital: 'Ramapura PHC',
+    assignedDoctor: 'Dr. Rehman',
     transportAvailable: true,
+    prescriptions: 'IFA 60mg + Folic Acid 500mcg, Calcium 500mg',
+    dangerSigns: [] as string[],
+    symptomNotes: '',
+    previousComplications: 'None',
+    ifaAdherence: 'Taking regularly' as 'Taking regularly' | 'Irregular' | 'Not started',
+    labsPending: false,
   });
 
-  // Voice Interaction States
-  const [activeVoiceField, setActiveVoiceField] = useState<string | null>(null);
-  const [listeningState, setListeningState] = useState<'idle' | 'listening' | 'processing' | 'success'>('idle');
-  const [voiceConfidence, setVoiceConfidence] = useState<number | null>(null);
-  const [transcribedText, setTranscribedText] = useState('');
-
-  const triggerVoiceInput = (fieldName: string) => {
-    setActiveVoiceField(fieldName);
-    setListeningState('listening');
-    setTranscribedText('');
-    setVoiceConfidence(null);
-
-    // Timeline simulation:
-    // 1. Listen for 2.5s (waveform animates)
-    // 2. Process for 1.2s (loading spinner)
-    // 3. Fill text & show confidence score (success state)
-    setTimeout(() => {
-      setListeningState('processing');
-      
-      setTimeout(() => {
-        // Resolve field mappings based on selected regional language translations
-        const samples = voiceNLPSamples[lang as Language] || voiceNLPSamples.en;
-        let speechOutput = '';
-        
-        switch (fieldName) {
-          case 'name':
-            speechOutput = samples.name;
-            break;
-          case 'age':
-            speechOutput = samples.age;
-            break;
-          case 'husbandName':
-            speechOutput = samples.husband;
-            break;
-          case 'phone':
-            speechOutput = samples.phone;
-            break;
-          case 'address':
-            speechOutput = samples.address;
-            break;
-          case 'village':
-            speechOutput = samples.village;
-            break;
-          default:
-            speechOutput = 'Demo Input';
-        }
-
-        setTranscribedText(speechOutput);
-        setListeningState('success');
-        setVoiceConfidence(Math.round(88 + Math.random() * 11));
-
-        setFormData((prev) => ({
-          ...prev,
-          [fieldName]: speechOutput,
-        }));
-      }, 1200);
-
-    }, 2500);
+  const handleLmpChange = (lmpVal: string) => {
+    const { edd, week } = calculateEddAndWeek(lmpVal);
+    setForm((prev) => ({ ...prev, lmp: lmpVal, edd, week }));
   };
 
-  const handleInputChange = (field: string, value: string | boolean) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
-  };
+  // Preview risk level from entered vitals & danger signs
+  const [sysStr, diaStr] = form.bp.split('/');
+  const systolic = parseInt(sysStr, 10) || 120;
+  const diastolic = parseInt(diaStr, 10) || 80;
+  const hasCriticalSymptom = form.dangerSigns.some(
+    (label) => MATERNAL_DANGER_SIGNS.find((d) => d.label === label)?.severity === 'critical'
+  );
+  const previewRisk: 'green' | 'yellow' | 'red' =
+    systolic >= 140 ||
+    diastolic >= 90 ||
+    hasCriticalSymptom ||
+    (!form.labsPending && (form.hbLevel < 7 || form.glucoseLevel >= 140))
+      ? 'red'
+      : form.dangerSigns.length > 0 ||
+        (!form.labsPending && form.hbLevel < 10.5) ||
+        form.age < 19 ||
+        form.age > 35 ||
+        form.existingConditions !== 'None' ||
+        form.previousComplications !== 'None'
+      ? 'yellow'
+      : 'green';
 
-  const handleSaveDraft = () => {
-    setIsSavedOffline(true);
-    setTimeout(() => setIsSavedOffline(false), 3000);
-  };
-
-  const handleFinalSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
+    if (!form.name.trim()) {
+      setErrorMsg('Mother full name is required.');
+      setStep(1);
+      return;
+    }
 
-    setTimeout(() => {
-      // Add mother to offline database
-      addMotherOffline({
-        name: formData.name || 'Sujata Sharma',
-        age: parseInt(formData.age) || 25,
-        week: parseInt(formData.week) || 20,
-        husbandName: formData.husbandName || 'Rajesh Sharma',
-        phone: formData.phone || '+91-98450-11223',
-        altPhone: formData.altPhone || '+91-98450-44556',
-        address: formData.address || 'Cross 3, Hosur',
-        village: formData.village || 'Hosur',
-        district: formData.district,
-        aadhaar: formData.aadhaar,
-        bloodGroup: formData.bloodGroup,
-        hbLevel: parseFloat(formData.hbLevel) || 11.0,
-        riskLevel: formData.riskLevel,
-        riskScore: formData.riskLevel === 'red' ? 82 : formData.riskLevel === 'yellow' ? 45 : 12,
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const created = await addMotherOffline({
+        name: form.name.trim(),
+        age: Number(form.age),
+        husbandName: form.husbandName,
+        phone: form.phone,
+        altPhone: form.altPhone,
+        address: form.address,
+        village: form.village || 'Ramapura',
+        subCenter: form.subCenter,
+        hamlet: form.hamlet,
+        district: form.district,
+        latitude: form.latitude,
+        longitude: form.longitude,
+        aadhaar: form.aadhaar,
+        week: Number(form.week),
+        gravida: Number(form.gravida),
+        parity: Number(form.parity),
+        lmp: form.lmp,
+        edd: form.edd,
+        existingConditions: form.existingConditions,
+        bloodGroup: form.bloodGroup,
+        hbLevel: Number(form.hbLevel),
+        weight: Number(form.weight),
+        glucoseLevel: Number(form.glucoseLevel),
+        riskLevel: previewRisk,
+        riskScore: previewRisk === 'red' ? 82 : previewRisk === 'yellow' ? 48 : 15,
         missedCheckins: 0,
         missedMedsCount: 0,
-        nextANC: formData.nextANC,
-        aiRiskExplanation: formData.riskLevel === 'red'
-          ? 'Urgent: High risk history combined with elevated BP. Schedule manual screening.'
-          : 'Pregnancy progressing normally. Keep supplement compliance high.',
-        emergencyContact: formData.emergencyContact || 'Husband',
-        nearestHospital: formData.nearestHospital,
-        assignedDoctor: formData.assignedDoctor,
-        transportAvailable: formData.transportAvailable,
-        prescriptions: formData.prescriptions.split(',').map((p) => p.trim()),
+        ifaTabletsGiven: Number(form.ifaTabletsGiven),
+        ttDoses: Number(form.ttDoses),
+        ancVisitsCompleted: Number(form.ancVisitsCompleted),
+        nextANC: form.nextANC,
+        aiRiskExplanation: '',
+        emergencyContact: form.emergencyContact,
+        nearestHospital: form.nearestHospital,
+        assignedDoctor: form.assignedDoctor,
+        transportAvailable: form.transportAvailable,
+        bp: form.bp,
+        prescriptions: form.prescriptions
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        dangerSigns: form.dangerSigns,
+        symptomNotes: form.symptomNotes,
+        previousComplications: form.previousComplications,
+        ifaAdherence: form.ifaAdherence,
+        labsPending: form.labsPending,
       });
 
-      setIsSubmitting(false);
-      // Reset form and return to step 1
-      setStep(5); // Completion step!
-    }, 2000);
+      setSavedMother({ id: created.id, name: form.name.trim() });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save mother record');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
+  if (savedMother) {
+    return (
+      <div className="max-w-xl mx-auto bg-white border border-[#C8877A]/20 rounded-3xl p-8 text-center shadow-lg space-y-4">
+        <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+          <CheckCircle2 className="w-8 h-8" />
+        </div>
+        <h2 className="font-serif text-2xl font-bold text-[#2A1525]">
+          {savedMother.name} Registered
+        </h2>
+        <p className="text-xs text-[#8A7A82]">
+          Saved to MySQL database, live OpenStreetMap cluster view, and nearby maternity hospitals discovered for referral.
+        </p>
+        <div className="flex flex-wrap justify-center gap-3 pt-2">
+          <Link
+            href={`/asha/appoint-doctor?motherId=${savedMother.id}`}
+            className="px-5 py-2.5 rounded-full bg-[#C8877A] text-white text-xs font-semibold"
+          >
+            Appoint a Doctor
+          </Link>
+          <button
+            onClick={() => router.push('/asha/dashboard')}
+            className="px-5 py-2.5 rounded-full bg-[#2A1525] text-white text-xs font-semibold cursor-pointer"
+          >
+            Go to Dashboard
+          </button>
+          <Link
+            href="/asha/mothers"
+            className="px-5 py-2.5 rounded-full border border-[#C8877A]/30 text-[#2A1525] text-xs font-semibold"
+          >
+            View Mothers Registry
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const stepsMeta = [
+    { num: 1, label: 'Identity & GPS Location', icon: User },
+    { num: 2, label: 'Pregnancy & ANC', icon: Baby },
+    { num: 3, label: 'Vitals, IFA & TT', icon: HeartPulse },
+    { num: 4, label: 'Care Network & Save', icon: ShieldCheck },
+  ];
+
   return (
-    <AshaShell>
-      <div className="max-w-2xl mx-auto space-y-6 pb-12 relative">
-        
-        {/* ── STEP INDICATOR BAR ── */}
-        {step <= 4 && (
-          <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-sm">
-            <div className="flex justify-between items-center text-xs text-[#8A7A82] mb-3">
-              <span className="font-semibold">ASHA Mother Onboarding Progress</span>
-              <span className="font-mono font-bold text-[#C8877A]">Step {step} of 4</span>
-            </div>
-            
-            <div className="flex gap-2">
-              {[1, 2, 3, 4].map((s) => (
-                <div
-                  key={s}
-                  className={`flex-1 h-2 rounded-full transition-all duration-300 ${
-                    s <= step ? 'bg-[#C8877A]' : 'bg-[#F5E8E6]'
-                  }`}
+    <div className="max-w-3xl mx-auto space-y-6">
+      {/* Step Progress Header */}
+      <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-4 flex justify-between gap-2">
+        {stepsMeta.map((s) => (
+          <button
+            key={s.num}
+            type="button"
+            onClick={() => setStep(s.num)}
+            className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl text-xs font-semibold transition-all cursor-pointer ${
+              step === s.num
+                ? 'bg-[#2A1525] text-white shadow'
+                : step > s.num
+                ? 'bg-emerald-50 text-emerald-700'
+                : 'text-[#8A7A82]'
+            }`}
+          >
+            <s.icon className="w-4 h-4 shrink-0" />
+            <span className="hidden sm:inline">{s.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-2xl text-xs">
+          {errorMsg}
+        </div>
+      )}
+
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white border border-[#C8877A]/15 rounded-3xl p-6 lg:p-8 shadow-[0_12px_40px_rgba(42,21,37,0.04)] space-y-6"
+      >
+        {step === 1 && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+            <h3 className="font-serif text-xl font-bold text-[#2A1525]">
+              Step 1: Mother Identity & Geolocation
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Full Name *</span>
+                <input
+                  type="text"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. Kavitha Devi"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
                 />
-              ))}
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Age (Years) *</span>
+                <input
+                  type="number"
+                  required
+                  min={15}
+                  max={50}
+                  value={form.age}
+                  onChange={(e) => setForm({ ...form, age: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Husband / Guardian Name</span>
+                <input
+                  type="text"
+                  value={form.husbandName}
+                  onChange={(e) => setForm({ ...form, husbandName: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Phone Number</span>
+                <input
+                  type="tel"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="+91 9876543210"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
             </div>
-          </div>
+
+            <div className="pt-2">
+              <p className="text-xs font-semibold text-[#2A1525] mb-2">
+                Household Location (OpenStreetMap & GPS Geocoding)
+              </p>
+              <LocationPicker
+                address={form.address}
+                village={form.village}
+                district={form.district}
+                latitude={form.latitude}
+                longitude={form.longitude}
+                onChange={(loc) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    address: loc.address,
+                    village: loc.village,
+                    district: loc.district,
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                  }))
+                }
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Village / Ward *</span>
+                <input
+                  type="text"
+                  value={form.village}
+                  onChange={(e) => setForm({ ...form, village: e.target.value })}
+                  placeholder="e.g. Ramapura"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Sub-Center / Hamlet</span>
+                <input
+                  type="text"
+                  value={form.subCenter}
+                  onChange={(e) => setForm({ ...form, subCenter: e.target.value })}
+                  placeholder="e.g. Sub-Center 2"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">District</span>
+                <input
+                  type="text"
+                  value={form.district}
+                  onChange={(e) => setForm({ ...form, district: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+            </div>
+          </motion.div>
         )}
 
-        {/* ── VOICE INPUT ACTIVE POPUP OVERLAY ── */}
-        <AnimatePresence>
-          {activeVoiceField && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-[#2A1525]/45 backdrop-blur-md z-50 flex items-center justify-center p-4"
-            >
-              <motion.div
-                initial={{ scale: 0.95, y: 15 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.95, y: 15 }}
-                className="bg-white border border-[#C8877A]/25 rounded-3xl p-6 w-full max-w-sm shadow-2xl text-center space-y-4"
-              >
-                <div className="flex justify-between items-center border-b border-[#C8877A]/10 pb-3">
-                  <span className="text-xs uppercase font-bold tracking-wider text-[#C8877A]">
-                    Multilingual Voice Recognition
-                  </span>
-                  <button
-                    onClick={() => setActiveVoiceField(null)}
-                    className="p-1 hover:bg-[#F5E8E6] rounded-full text-[#8A7A82]"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+        {step === 2 && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+            <h3 className="font-serif text-xl font-bold text-[#2A1525]">
+              Step 2: Pregnancy & ANC History (RMNCH+A)
+            </h3>
 
-                {listeningState === 'listening' && (
-                  <div className="space-y-4 py-3">
-                    <div className="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center mx-auto text-red-500 animate-pulse">
-                      <Mic className="w-8 h-8" />
-                    </div>
-                    <p className="text-sm font-semibold text-[#2A1525]">{t('listening')}</p>
-                    <p className="text-[10px] text-[#8A7A82]">ASHA/Mother can speak in regional languages</p>
-                    <Waveform active={true} />
-                  </div>
-                )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">LMP Date</span>
+                <input
+                  type="date"
+                  value={form.lmp}
+                  onChange={(e) => handleLmpChange(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">EDD (Auto-calculated)</span>
+                <input
+                  type="date"
+                  value={form.edd}
+                  onChange={(e) => setForm({ ...form, edd: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Gestational Week</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={42}
+                  value={form.week}
+                  onChange={(e) => setForm({ ...form, week: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Gravida</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.gravida}
+                  onChange={(e) => setForm({ ...form, gravida: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Parity</span>
+                <input
+                  type="number"
+                  min={0}
+                  value={form.parity}
+                  onChange={(e) => setForm({ ...form, parity: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">ANC Visits Completed (of 4)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={8}
+                  value={form.ancVisitsCompleted}
+                  onChange={(e) => setForm({ ...form, ancVisitsCompleted: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+            </div>
 
-                {listeningState === 'processing' && (
-                  <div className="space-y-3 py-4">
-                    <Loader2 className="w-10 h-10 text-[#C8877A] mx-auto animate-spin" />
-                    <p className="text-sm font-semibold text-[#2A1525]">{t('processingVoice')}</p>
-                    <p className="text-[10px] text-[#8A7A82]">Translating regional dialects to medical fields...</p>
-                  </div>
-                )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">High-Risk / Existing Conditions</span>
+                <select
+                  value={form.existingConditions}
+                  onChange={(e) => setForm({ ...form, existingConditions: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                >
+                  <option value="None">None</option>
+                  <option value="Hypertension / PIH">Hypertension / PIH</option>
+                  <option value="Severe Anemia">Severe Anemia</option>
+                  <option value="Gestational Diabetes (GDM)">Gestational Diabetes (GDM)</option>
+                  <option value="Previous C-Section">Previous C-Section</option>
+                  <option value="Multiple Pregnancy (Twins)">Multiple Pregnancy (Twins)</option>
+                  <option value="Rh Negative">Rh Negative</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Next Scheduled ANC Date</span>
+                <input
+                  type="date"
+                  value={form.nextANC}
+                  onChange={(e) => setForm({ ...form, nextANC: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Previous Pregnancy Complications</span>
+                <select
+                  value={form.previousComplications}
+                  onChange={(e) => setForm({ ...form, previousComplications: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                >
+                  <option value="None">None</option>
+                  <option value="Previous C-Section">Previous C-Section</option>
+                  <option value="Previous Pre-eclampsia/High BP">Previous Pre-eclampsia / High BP</option>
+                  <option value="Previous Miscarriage/Stillbirth">Previous Miscarriage / Stillbirth</option>
+                  <option value="Previous Severe Anemia">Previous Severe Anemia</option>
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">IFA / Supplement Adherence</span>
+                <select
+                  value={form.ifaAdherence}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      ifaAdherence: e.target.value as 'Taking regularly' | 'Irregular' | 'Not started',
+                    })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                >
+                  <option value="Taking regularly">Taking regularly</option>
+                  <option value="Irregular">Irregular</option>
+                  <option value="Not started">Not started</option>
+                </select>
+              </label>
+            </div>
+          </motion.div>
+        )}
 
-                {listeningState === 'success' && (
-                  <div className="space-y-4 py-2">
-                    <div className="w-12 h-12 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto text-[#4CAF9A]">
-                      <CheckCircle className="w-6 h-6" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-xs text-[#8A7A82]">Transcribed Input:</p>
-                      <p className="text-lg font-serif font-bold text-[#2A1525]">&quot;{transcribedText}&quot;</p>
-                    </div>
-                    {voiceConfidence && (
-                      <span className="text-[10px] bg-emerald-50 text-[#4CAF9A] font-semibold border border-emerald-100 px-2 py-1 rounded-full">
-                        {t('confidence')}: {voiceConfidence}%
-                      </span>
-                    )}
-                    <button
-                      onClick={() => setActiveVoiceField(null)}
-                      className="w-full bg-[#2A1525] hover:bg-[#C8877A] text-white py-2 rounded-xl text-xs font-semibold transition-all mt-2"
-                    >
-                      Confirm Entry
-                    </button>
-                  </div>
-                )}
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {step === 3 && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-serif text-xl font-bold text-[#2A1525]">
+                Step 3: Vitals, Field Symptoms &amp; IFA
+              </h3>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#2A1525] bg-[#FDF2F0] border border-[#C8877A]/30 px-3 py-1.5 rounded-full cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.labsPending}
+                  onChange={(e) => setForm({ ...form, labsPending: e.target.checked })}
+                  className="accent-[#C8877A]"
+                />
+                <span>Labs Not Tested Yet (Home Registration)</span>
+              </label>
+            </div>
 
-        {/* ── SAVE DRAFT NOTIFICATION TOAST ── */}
-        <AnimatePresence>
-          {isSavedOffline && (
-            <motion.div
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-[#2A1525] text-white border border-[#C8877A]/20 px-5 py-2.5 rounded-full shadow-lg text-xs font-semibold flex items-center gap-2"
-            >
-              <FileCheck className="w-4 h-4 text-emerald-400" />
-              <span>Draft saved locally! Sync automatically triggers on connection.</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Blood Pressure (mmHg)</span>
+                <input
+                  type="text"
+                  value={form.bp}
+                  onChange={(e) => setForm({ ...form, bp: e.target.value })}
+                  placeholder="120/80"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">
+                  Hemoglobin (g/dL) {form.labsPending ? '— Pending' : ''}
+                </span>
+                <input
+                  type="number"
+                  step="0.1"
+                  disabled={form.labsPending}
+                  value={form.labsPending ? '' : form.hbLevel}
+                  placeholder={form.labsPending ? 'Not tested yet' : '11.2'}
+                  onChange={(e) => setForm({ ...form, hbLevel: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8] disabled:opacity-50"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Weight (kg)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={form.weight}
+                  onChange={(e) => setForm({ ...form, weight: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">
+                  Blood Glucose (mg/dL) {form.labsPending ? '— Pending' : ''}
+                </span>
+                <input
+                  type="number"
+                  disabled={form.labsPending}
+                  value={form.labsPending ? '' : form.glucoseLevel}
+                  placeholder={form.labsPending ? 'Not tested yet' : '95'}
+                  onChange={(e) => setForm({ ...form, glucoseLevel: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8] disabled:opacity-50"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Blood Group</span>
+                <select
+                  value={form.bloodGroup}
+                  onChange={(e) => setForm({ ...form, bloodGroup: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                >
+                  {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map((bg) => (
+                    <option key={bg} value={bg}>
+                      {bg}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">IFA Tablets Given (of 180)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={360}
+                  value={form.ifaTabletsGiven}
+                  onChange={(e) => setForm({ ...form, ifaTabletsGiven: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">TT Doses Completed</span>
+                <select
+                  value={form.ttDoses}
+                  onChange={(e) => setForm({ ...form, ttDoses: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                >
+                  <option value={0}>0 Doses</option>
+                  <option value={1}>1 Dose (TT-1)</option>
+                  <option value={2}>2 Doses (TT-2)</option>
+                  <option value={3}>Booster</option>
+                </select>
+              </label>
+            </div>
 
-        {/* ── FORM CONTAINER ── */}
-        <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-6 shadow-sm">
-          
-          <form onSubmit={handleFinalSubmit} className="space-y-6">
-            
-            {/* ── SECTION 1: PERSONAL DETAILS ── */}
-            {step === 1 && (
-              <motion.div
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                className="space-y-5"
-              >
-                <div className="border-b border-[#C8877A]/10 pb-3">
-                  <h3 className="font-serif text-lg font-bold text-[#2A1525]">{t('secPersonal')}</h3>
-                  <p className="text-xs text-[#8A7A82]">Core maternal identity and address descriptors</p>
-                </div>
+            {/* Quick-Select Maternal Danger Signs & Observation Notes (feeds RAG) */}
+            <div className="bg-[#FEFAF8] border border-[#C8877A]/20 rounded-2xl p-4 space-y-4">
+              <DangerSignSelector
+                selected={form.dangerSigns}
+                onChange={(next) => setForm({ ...form, dangerSigns: next })}
+              />
 
-                <div className="space-y-4">
-                  {/* Name field (with voice input) */}
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#2A1525] block">Full Name</label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        required
-                        value={formData.name}
-                        onChange={(e) => handleInputChange('name', e.target.value)}
-                        placeholder="Enter mother's full name"
-                        className="w-full border border-[#C8877A]/20 rounded-xl pl-4 pr-12 py-2.5 focus:outline-none focus:border-[#C8877A] text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => triggerVoiceInput('name')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-[#C8877A]/10 hover:bg-[#C8877A]/25 text-[#C8877A] transition-all"
-                        title={t('speakInput')}
-                      >
-                        <Mic className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
+              <label className="block space-y-1 text-xs">
+                <span className="font-semibold text-[#8A7A82]">
+                  Symptom &amp; Observation Notes (Analyzed by Obstetric Textbook RAG for Doctor)
+                </span>
+                <textarea
+                  rows={2}
+                  value={form.symptomNotes}
+                  onChange={(e) => setForm({ ...form, symptomNotes: e.target.value })}
+                  placeholder="Describe any other symptoms, duration, or ASHA field observations..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-white text-[#2A1525] resize-none"
+                />
+              </label>
+            </div>
+          </motion.div>
+        )}
 
-                  {/* Age and Husband */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Age (Years)</label>
-                      <div className="relative">
-                        <input
-                          type="number"
-                          required
-                          value={formData.age}
-                          onChange={(e) => handleInputChange('age', e.target.value)}
-                          placeholder="e.g. 26"
-                          className="w-full border border-[#C8877A]/20 rounded-xl pl-4 pr-12 py-2.5 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => triggerVoiceInput('age')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-[#C8877A]/10 hover:bg-[#C8877A]/25 text-[#C8877A]"
-                        >
-                          <Mic className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Husband&apos;s Name</label>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          required
-                          value={formData.husbandName}
-                          onChange={(e) => handleInputChange('husbandName', e.target.value)}
-                          placeholder="Husband's name"
-                          className="w-full border border-[#C8877A]/20 rounded-xl pl-4 pr-12 py-2.5 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => triggerVoiceInput('husbandName')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-[#C8877A]/10 hover:bg-[#C8877A]/25 text-[#C8877A]"
-                        >
-                          <Mic className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+        {step === 4 && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+            <h3 className="font-serif text-xl font-bold text-[#2A1525]">
+              Step 4: Referral Network & Confirm Registration
+            </h3>
 
-                  {/* Phones */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Phone Number</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.phone}
-                        onChange={(e) => handleInputChange('phone', e.target.value)}
-                        placeholder="Primary mobile"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Aadhaar Card ID (Optional)</label>
-                      <input
-                        type="text"
-                        value={formData.aadhaar}
-                        onChange={(e) => handleInputChange('aadhaar', e.target.value)}
-                        placeholder="XXXX-XXXX-XXXX"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                  </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Nearest Referral Hospital / PHC</span>
+                <input
+                  type="text"
+                  value={form.nearestHospital}
+                  onChange={(e) => setForm({ ...form, nearestHospital: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Emergency Contact</span>
+                <input
+                  type="text"
+                  value={form.emergencyContact}
+                  onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
+                  placeholder="Husband / Family phone"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Assigned Doctor</span>
+                <input
+                  type="text"
+                  value={form.assignedDoctor}
+                  onChange={(e) => setForm({ ...form, assignedDoctor: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Supplements / Prescriptions</span>
+                <input
+                  type="text"
+                  value={form.prescriptions}
+                  onChange={(e) => setForm({ ...form, prescriptions: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#C8877A]/20 bg-[#FEFAF8]"
+                />
+              </label>
+            </div>
 
-                  {/* Village / Address */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Village</label>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          required
-                          value={formData.village}
-                          onChange={(e) => handleInputChange('village', e.target.value)}
-                          placeholder="e.g. Hosur"
-                          className="w-full border border-[#C8877A]/20 rounded-xl pl-4 pr-12 py-2.5 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => triggerVoiceInput('village')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-[#C8877A]/10 hover:bg-[#C8877A]/25 text-[#C8877A]"
-                        >
-                          <Mic className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Address</label>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          required
-                          value={formData.address}
-                          onChange={(e) => handleInputChange('address', e.target.value)}
-                          placeholder="Full local address"
-                          className="w-full border border-[#C8877A]/20 rounded-xl pl-4 pr-12 py-2.5 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => triggerVoiceInput('address')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-[#C8877A]/10 hover:bg-[#C8877A]/25 text-[#C8877A]"
-                        >
-                          <Mic className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── SECTION 2: PREGNANCY INFORMATION ── */}
-            {step === 2 && (
-              <motion.div
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                className="space-y-5"
-              >
-                <div className="border-b border-[#C8877A]/10 pb-3">
-                  <h3 className="font-serif text-lg font-bold text-[#2A1525]">{t('secPregnancy')}</h3>
-                  <p className="text-xs text-[#8A7A82]">Gestational metrics and previous history parameters</p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Current Week</label>
-                      <input
-                        type="number"
-                        required
-                        value={formData.week}
-                        onChange={(e) => handleInputChange('week', e.target.value)}
-                        placeholder="e.g. 20"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Gravida (Pregnancy count)</label>
-                      <input
-                        type="number"
-                        required
-                        value={formData.gravida}
-                        onChange={(e) => handleInputChange('gravida', e.target.value)}
-                        placeholder="e.g. 1"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Last Menstrual Period (LMP)</label>
-                      <input
-                        type="date"
-                        required
-                        value={formData.lmp}
-                        onChange={(e) => handleInputChange('lmp', e.target.value)}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Estimated ANC Check-in Date</label>
-                      <input
-                        type="date"
-                        required
-                        value={formData.nextANC}
-                        onChange={(e) => handleInputChange('nextANC', e.target.value)}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#2A1525] block">Existing Obstetric Conditions / Complications</label>
-                    <input
-                      type="text"
-                      value={formData.existingConditions}
-                      onChange={(e) => handleInputChange('existingConditions', e.target.value)}
-                      placeholder="e.g. Hypertension, Hypothyroidism"
-                      className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#2A1525] block">Risk Level Classification (AI Preview)</label>
-                    <select
-                      value={formData.riskLevel}
-                      onChange={(e) => handleInputChange('riskLevel', e.target.value as 'green' | 'yellow' | 'red')}
-                      className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm bg-white"
-                    >
-                      <option value="green">Stable / Normal (Green)</option>
-                      <option value="yellow">Requires Attention (Yellow)</option>
-                      <option value="red">Critical Risk (Red)</option>
-                    </select>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── SECTION 3: MEDICAL INFORMATION ── */}
-            {step === 3 && (
-              <motion.div
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                className="space-y-5"
-              >
-                <div className="border-b border-[#C8877A]/10 pb-3">
-                  <h3 className="font-serif text-lg font-bold text-[#2A1525]">{t('secMedical')}</h3>
-                  <p className="text-xs text-[#8A7A82]">Vital baselines and physiological lab values</p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Blood Group</label>
-                      <select
-                        value={formData.bloodGroup}
-                        onChange={(e) => handleInputChange('bloodGroup', e.target.value)}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm bg-white"
-                      >
-                        <option>A+</option><option>A-</option>
-                        <option>B+</option><option>B-</option>
-                        <option>O+</option><option>O-</option>
-                        <option>AB+</option><option>AB-</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Hemoglobin Level (Hb g/dL)</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.hbLevel}
-                        onChange={(e) => handleInputChange('hbLevel', e.target.value)}
-                        placeholder="e.g. 11.5"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Initial Blood Pressure (mmHg)</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.bp}
-                        onChange={(e) => handleInputChange('bp', e.target.value)}
-                        placeholder="e.g. 120/80"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Weight (Kg)</label>
-                      <input
-                        type="number"
-                        required
-                        value={formData.weight}
-                        onChange={(e) => handleInputChange('weight', e.target.value)}
-                        placeholder="e.g. 60"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#2A1525] block">Prescribed Medicines & Standard Dosage</label>
-                    <textarea
-                      value={formData.prescriptions}
-                      onChange={(e) => handleInputChange('prescriptions', e.target.value)}
-                      placeholder="e.g. Folic acid, Calcium carbonate (separate with comma)"
-                      className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2 focus:outline-none text-sm h-16"
-                    />
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── SECTION 4: EMERGENCY & WARD SELECTIONS ── */}
-            {step === 4 && (
-              <motion.div
-                initial={{ opacity: 0, x: 10 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -10 }}
-                className="space-y-5"
-              >
-                <div className="border-b border-[#C8877A]/10 pb-3">
-                  <h3 className="font-serif text-lg font-bold text-[#2A1525]">{t('secEmergency')}</h3>
-                  <p className="text-xs text-[#8A7A82]">ASHA mobilization and emergency response indicators</p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#2A1525] block">Emergency Contact Name & Phone</label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.emergencyContact}
-                      onChange={(e) => handleInputChange('emergencyContact', e.target.value)}
-                      placeholder="e.g. Rajesh Sharma (Husband) - +91-98450-11223"
-                      className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Nearest Hospital/PHC Selected</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.nearestHospital}
-                        onChange={(e) => handleInputChange('nearestHospital', e.target.value)}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#2A1525] block">Assigned Doctor</label>
-                      <input
-                        type="text"
-                        required
-                        value={formData.assignedDoctor}
-                        onChange={(e) => handleInputChange('assignedDoctor', e.target.value)}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-4 py-2.5 focus:outline-none text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Transport switch */}
-                  <div className="flex justify-between items-center bg-[#FEFAF8] border border-[#C8877A]/15 p-4 rounded-2xl">
-                    <div>
-                      <p className="text-xs font-bold text-[#2A1525]">Emergency Transport Arrangements Pre-Verified</p>
-                      <p className="text-[10px] text-[#8A7A82]">Confirm vehicle/ambulance has transport access to village sector</p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={formData.transportAvailable}
-                      onChange={(e) => handleInputChange('transportAvailable', e.target.checked)}
-                      className="w-5 h-5 accent-[#C8877A] cursor-pointer"
-                    />
-                  </div>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── COMPLETION ROUTE (STEP 5) ── */}
-            {step === 5 && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                className="text-center py-6 space-y-5"
-              >
-                <div className="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto text-[#4CAF9A] animate-bounce">
-                  <CheckCircle className="w-10 h-10" />
-                </div>
-                
-                <div className="space-y-2">
-                  <h3 className="font-serif text-xl font-bold text-[#2A1525]">Maternal Record Logged Successfully!</h3>
-                  <p className="text-xs text-[#8A7A82] max-w-sm mx-auto">
-                    {isOffline
-                      ? 'The mother has been registered into the local offline database queue. Synced automatically once connection is restored.'
-                      : 'The database record is live and available inside the mothers directory.'}
-                  </p>
-                </div>
-
-                <div className="flex justify-center gap-3 pt-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFormData({
-                        name: '', age: '', husbandName: '', phone: '', altPhone: '', address: '', village: '', district: 'Bengaluru Rural', aadhaar: '',
-                        week: '20', gravida: '1', prevHistory: 'None', lmp: '2025-01-10', nextANC: '2025-06-15', existingConditions: 'None', riskLevel: 'green',
-                        bloodGroup: 'O+', hbLevel: '11.5', bp: '120/80', weight: '60', diabetes: 'No', allergies: 'None', prescriptions: 'Folic acid 5mg',
-                        emergencyContact: '', nearestHospital: 'Hosur PHC', assignedDoctor: 'Dr. Lakshmi (OB-GYN)', transportAvailable: true,
-                      });
-                      setStep(1);
-                    }}
-                    className="border border-[#C8877A]/30 text-[#C8877A] px-5 py-2.5 rounded-xl text-xs font-semibold hover:bg-[#F5E8E6]/25 transition-all"
-                  >
-                    Register Another Mother
-                  </button>
-                  <Link
-                    href="/asha/dashboard"
-                    className="bg-[#2A1525] hover:bg-[#C8877A] text-white px-5 py-2.5 rounded-xl text-xs font-semibold transition-all shadow-sm"
-                  >
-                    Return to Dashboard
-                  </Link>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── CONTROLS PANEL ── */}
-            {step <= 4 && (
-              <div className="border-t border-[#C8877A]/10 pt-4 flex justify-between items-center">
-                {/* Back button */}
-                <button
-                  type="button"
-                  disabled={step === 1}
-                  onClick={() => setStep(step - 1)}
-                  className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border transition-all ${
-                    step === 1
-                      ? 'text-[#8A7A82]/30 border-[#C8877A]/5'
-                      : 'text-[#2A1525]/75 border-[#C8877A]/25 hover:bg-[#F5E8E6]/25'
+            <div className="bg-[#FEFAF8] border border-[#C8877A]/20 rounded-2xl p-4 text-xs space-y-1.5">
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-[#2A1525]">Clinical Risk Preview:</span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full font-bold uppercase ${
+                    previewRisk === 'red'
+                      ? 'bg-red-100 text-red-700'
+                      : previewRisk === 'yellow'
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-emerald-100 text-emerald-700'
                   }`}
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>{t('back')}</span>
-                </button>
-
-                {/* Save Draft Offline shortcut */}
-                <button
-                  type="button"
-                  onClick={handleSaveDraft}
-                  className="hidden sm:flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs border border-dashed border-[#C8877A]/30 text-[#C8877A] hover:bg-[#F5E8E6]/10"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{t('saveOffline')}</span>
-                </button>
-
-                {/* Next / Submit */}
-                {step < 4 ? (
-                  <button
-                    type="button"
-                    onClick={() => setStep(step + 1)}
-                    className="bg-[#2A1525] hover:bg-[#C8877A] text-[#FEFAF8] px-5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-sm"
-                  >
-                    <span>{t('next')}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="bg-[#C8877A] hover:bg-[#C8877A]/95 text-white px-6 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all shadow-md shadow-[#C8877A]/20"
-                  >
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Registering...</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>{t('submit')}</span>
-                      </>
-                    )}
-                  </button>
-                )}
+                  {previewRisk === 'red'
+                    ? 'High Risk'
+                    : previewRisk === 'yellow'
+                    ? 'Moderate Risk'
+                    : 'Normal'}
+                </span>
               </div>
-            )}
+              <p className="text-[#8A7A82]">
+                {form.name || 'Mother'} • {form.village || 'Village N/A'} • Week {form.week} • BP {form.bp} • Hb {form.hbLevel} g/dL
+              </p>
+            </div>
+          </motion.div>
+        )}
 
-          </form>
+        {/* Navigation Buttons */}
+        <div className="flex justify-between items-center pt-4 border-t border-[#C8877A]/10">
+          {step > 1 ? (
+            <button
+              type="button"
+              onClick={() => setStep(step - 1)}
+              className="px-4 py-2.5 rounded-xl border border-[#C8877A]/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back
+            </button>
+          ) : (
+            <Link
+              href="/asha/mothers"
+              className="px-4 py-2.5 rounded-xl border border-[#C8877A]/20 text-xs font-semibold"
+            >
+              Cancel
+            </Link>
+          )}
 
+          {step < 4 ? (
+            <button
+              type="button"
+              onClick={() => setStep(step + 1)}
+              className="px-5 py-2.5 rounded-xl bg-[#2A1525] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              Next <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-6 py-2.5 rounded-xl bg-[#C8877A] hover:bg-[#b57366] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{submitting ? 'Saving to Database...' : 'Save Mother to Database'}</span>
+            </button>
+          )}
         </div>
-
-      </div>
-    </AshaShell>
+      </form>
+    </div>
   );
 }

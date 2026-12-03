@@ -200,12 +200,31 @@ function HealthPageContent() {
     setActiveAlert(alert || null);
   };
 
-  const handleCheckInNext = () => {
+  const handleCheckInNext = async () => {
     setActiveAlert(null);
     if (checkInStep < checkInQuestions.length - 1) {
       setCheckInStep(prev => prev + 1);
     } else {
       setCheckInComplete(true);
+      try {
+        await fetch('/api/checkins', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mother_id: 'M001',
+            date: new Date().toISOString().split('T')[0],
+            answers: JSON.stringify(checkInAnswers),
+            fetal_movement: checkInAnswers[1] || 'normal',
+            headache_vision: checkInAnswers[2] || 'none',
+            swelling: checkInAnswers[3] || 'none',
+            bleeding_fluid: checkInAnswers[4] || 'none',
+            mood_score: checkInAnswers[5] || 'good',
+            has_alert: activeAlert ? 1 : 0
+          })
+        });
+      } catch (err) {
+        console.error('Failed to save check-in:', err);
+      }
     }
   };
 

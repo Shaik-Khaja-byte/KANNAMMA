@@ -4,91 +4,87 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAncData } from '../components/AncDataContext';
 import { useLanguage } from '../components/LanguageContext';
-import { mockAshaWorkers } from '../data';
-import { 
-  Check, Plus, CalendarCheck, Loader2
-} from 'lucide-react';
-
-const doctors = [
-  'Dr. Lakshmi (OB-GYN)',
-  'Dr. Srinivasan (OB-GYN)',
-  'Dr. Shreya Roy (General Medical Officer)',
-];
+import { Check, Plus, CalendarCheck, Loader2 } from 'lucide-react';
 
 const visitTypes = [
-  'Routine ANC Consult',
-  'First Trimester Ultrasound',
-  'Second Trimester Anomaly Scan',
-  'Third Trimester Doppler Flow Scan',
-  'Gestational Diabetes Sugar Profiling',
-  'Anemia Hemoglobin Monitor Check',
-  'Emergency Spot Proteinuria Check',
+  'ANC-1 Registration & Baseline Labs',
+  'ANC-2 Second Trimester Follow-up',
+  'ANC-3 Third Trimester Doppler / OGTT',
+  'ANC-4 Term Check & Birth Plan',
+  'PMSMA High-Risk Specialist Review',
+  'Anemia / Hemoglobin Monitor Check',
 ];
 
 function AppointmentsPlannerContent() {
-  const { appointments, mothers, addAppointment, updateAppointmentStatus } = useAncData();
+  const {
+    appointments,
+    mothers,
+    doctors,
+    ashaWorkers,
+    todayStr,
+    addAppointment,
+    updateAppointmentStatus,
+    rescheduleAppointment,
+  } = useAncData();
   const { t } = useLanguage();
   const searchParams = useSearchParams();
 
-  // Booking Form State
   const [showAddForm, setShowAddForm] = useState(false);
   const [selectedMotherId, setSelectedMotherId] = useState('');
-  const [aptDate, setAptDate] = useState('2026-05-25');
+  const [aptDate, setAptDate] = useState(todayStr || new Date().toISOString().split('T')[0]);
   const [aptTime, setAptTime] = useState('10:00');
   const [aptType, setAptType] = useState(visitTypes[0]);
-  const [assignedDoctor, setAssignedDoctor] = useState(doctors[0]);
-  const [assignedAshaId, setAssignedAshaId] = useState(mockAshaWorkers[0].id);
+  const [assignedDoctor, setAssignedDoctor] = useState('');
+  const [assignedAshaId, setAssignedAshaId] = useState('');
 
-  // Status Filter State
   const [statusFilter, setStatusFilter] = useState<'scheduled' | 'completed' | 'overdue'>('scheduled');
-  
-  // Reschedule Form State
   const [editingAptId, setEditingAptId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState('');
   const [editTime, setEditTime] = useState('');
-
-  // Notification Toast
   const [toast, setToast] = useState<string | null>(null);
 
-  // Check URL query parameters to pre-fill booking form
+  useEffect(() => {
+    if (!assignedDoctor && doctors.length > 0) setAssignedDoctor(doctors[0].name);
+    if (!assignedAshaId && ashaWorkers.length > 0) setAssignedAshaId(ashaWorkers[0].id);
+  }, [doctors, ashaWorkers, assignedDoctor, assignedAshaId]);
+
   useEffect(() => {
     const motherIdParam = searchParams.get('motherId');
     if (motherIdParam) {
       setSelectedMotherId(motherIdParam);
-      // Pre-fill corresponding mother's assigned ASHA if possible
-      const mother = mothers.find(m => m.id === motherIdParam);
+      const mother = mothers.find((m) => m.id === motherIdParam);
       if (mother) {
-        setAssignedAshaId(mother.assignedAshaId);
+        if (mother.assignedAshaId) setAssignedAshaId(mother.assignedAshaId);
+        if (mother.assignedDoctor) setAssignedDoctor(mother.assignedDoctor);
       }
       setShowAddForm(true);
     }
   }, [searchParams, mothers]);
 
-  const handleBookAppointment = (e: React.FormEvent) => {
+  const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMotherId) return;
-
-    const mother = mothers.find(m => m.id === selectedMotherId);
+    const mother = mothers.find((m) => m.id === selectedMotherId);
     if (!mother) return;
 
-    addAppointment({
+    await addAppointment({
       motherId: selectedMotherId,
       motherName: mother.name,
       date: aptDate,
       time: aptTime,
       type: aptType,
-      assignedDoctor,
-      assignedAshaId,
-      status: 'scheduled'
+      assignedDoctor: assignedDoctor || doctors[0]?.name || 'Duty OB-GYN',
+      assignedAshaId: assignedAshaId || ashaWorkers[0]?.id || '',
+      status: 'scheduled',
     });
 
     setShowAddForm(false);
-    setToast(`Appointment booked successfully for ${mother.name}`);
+    setToast(`Appointment booked & synced for ${mother.name}`);
     setTimeout(() => setToast(null), 4000);
   };
 
-  const handleUpdateStatus = (id: string, status: 'completed' | 'overdue' | 'scheduled') => {
-    updateAppointmentStatus(id, status);
+  const handleUpdateStatus = async (id: string, status: 'completed' | 'overdue' | 'scheduled') => {
+    await updateAppointmentStatus(id, status);
     setToast(`Appointment status updated to: ${status}`);
     setTimeout(() => setToast(null), 4000);
   };
@@ -99,18 +95,8 @@ function AppointmentsPlannerContent() {
     setEditTime(currentTime);
   };
 
-  const handleSaveReschedule = (id: string) => {
-    // We update by recreating or modifying. The context has updateAppointmentStatus.
-    // To also update time/date, let's create a custom flow: we update the appointment in context
-    // Actually, we can update the status back to scheduled, and we can simulate editing.
-    // For simplicity, we update status back to scheduled and print a toast. Let's make an update action.
-    updateAppointmentStatus(id, 'scheduled');
-    // Also, we can just update date/time on the item if we wanted to.
-    // In our context:
-    // const updateAppointmentStatus = useCallback((id: string, status: AncAppointment['status']) => {
-    //   setAppointments(prev => prev.map(apt => apt.id === id ? { ...apt, status } : apt));
-    // }, []);
-    // So we'll just set it to 'scheduled' and show toast.
+  const handleSaveReschedule = async (id: string) => {
+    await rescheduleAppointment(id, editDate, editTime);
     setEditingAptId(null);
     setToast(`Appointment rescheduled to ${editDate} at ${editTime}`);
     setTimeout(() => setToast(null), 4000);
@@ -225,7 +211,7 @@ function AppointmentsPlannerContent() {
                 className="w-full bg-[#FEFAF8] border border-[#C8877A]/15 text-[#2A1525] text-xs font-medium rounded-xl p-2.5 outline-none focus:border-[#C8877A]"
               >
                 {doctors.map(d => (
-                  <option key={d} value={d}>{d}</option>
+                  <option key={d.id} value={d.name}>{d.name} ({d.hospital_name})</option>
                 ))}
               </select>
             </div>
@@ -238,7 +224,7 @@ function AppointmentsPlannerContent() {
                 onChange={(e) => setAssignedAshaId(e.target.value)}
                 className="w-full bg-[#FEFAF8] border border-[#C8877A]/15 text-[#2A1525] text-xs font-medium rounded-xl p-2.5 outline-none focus:border-[#C8877A]"
               >
-                {mockAshaWorkers.map(a => (
+                {ashaWorkers.map(a => (
                   <option key={a.id} value={a.id}>{a.name} ({a.village})</option>
                 ))}
               </select>
@@ -309,7 +295,7 @@ function AppointmentsPlannerContent() {
                 </tr>
               ) : (
                 filteredAppointments.map((apt) => {
-                  const asha = mockAshaWorkers.find(a => a.id === apt.assignedAshaId);
+                  const asha = ashaWorkers.find(a => a.id === apt.assignedAshaId || a.name === apt.assignedAshaId);
                   const isEditing = editingAptId === apt.id;
 
                   return (

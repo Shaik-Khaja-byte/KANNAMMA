@@ -1,482 +1,451 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useCallback } from 'react';
+import { motion } from 'framer-motion';
 import {
   Calendar,
   Clock,
+  MapPin,
   Plus,
-  CheckCircle,
-  Heart,
-  Scale,
+  CheckCircle2,
+  ClipboardCheck,
   X,
-  ClipboardList
+  Loader2
 } from 'lucide-react';
-import AshaShell from '../components/AshaShell';
-import { useLanguage } from '../components/LanguageContext';
 import { useOffline } from '../components/OfflineContext';
 
-interface ScheduledVisit {
-  id: string;
-  motherId: string;
-  motherName: string;
+interface HomeVisitRow {
+  id: number;
+  mother_id: number;
+  mother_name: string;
   village: string;
-  date: string;
-  time: string;
-  status: 'pending' | 'completed';
-  notes?: string;
-  bpLogged?: string;
-  weightLogged?: number;
-  hbLogged?: number;
-  medsCompliant?: boolean;
+  address: string;
+  risk_level: string;
+  week: number;
+  visit_date: string;
+  visit_time: string;
+  visit_type: 'ANC' | 'PNC' | 'Routine' | 'Emergency';
+  status: 'scheduled' | 'completed' | 'missed' | 'cancelled';
+  bp_logged: string | null;
+  weight_logged: number | null;
+  hb_logged: number | null;
+  ifa_given: number;
+  tt_given: number;
+  notes: string | null;
 }
 
-export default function AshaVisits() {
-  const { t } = useLanguage();
-  const { offlineMothers } = useOffline();
+export default function HomeVisitsPage() {
+  const { offlineMothers, refreshMothers } = useOffline();
+  const [visits, setVisits] = useState<HomeVisitRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<'all' | 'scheduled' | 'completed'>('all');
 
-  // Primary list of scheduled visits
-  const [visits, setVisits] = useState<ScheduledVisit[]>([
-    { id: 'v1', motherId: 'm2', motherName: 'Sujata Gowda', village: 'Ramapura', date: '2026-05-20', time: '10:30 AM', status: 'pending', notes: 'Pre-eclampsia home screening.' },
-    { id: 'v2', motherId: 'm1', motherName: 'Priya Sharma', village: 'Hosur', date: '2026-05-21', time: '02:00 PM', status: 'pending', notes: 'Urine protein collection strip check.' },
-    { id: 'v3', motherId: 'm3', motherName: 'Amanya Reddy', village: 'Kanakapura', date: '2026-05-18', time: '09:00 AM', status: 'completed', notes: 'Routine supplement check. Everything stable.', bpLogged: '112/72', weightLogged: 53, hbLogged: 12.1, medsCompliant: true },
-  ]);
-
-  // Modals state
-  const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [logVitalsOpen, setLogVitalsOpen] = useState<ScheduledVisit | null>(null);
-
-  // New visit scheduling form state
-  const [newVisit, setNewVisit] = useState({
-    motherId: '',
-    date: '',
-    time: '10:00 AM',
+  // Schedule Visit Modal
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [schedForm, setSchedForm] = useState({
+    mother_id: '',
+    visit_date: new Date().toISOString().split('T')[0],
+    visit_time: '10:30',
+    visit_type: 'ANC',
     notes: '',
   });
+  const [savingSched, setSavingSched] = useState(false);
 
-  // Vitals logging form state
+  // Complete / Log Vitals Modal
+  const [completingVisit, setCompletingVisit] = useState<HomeVisitRow | null>(null);
   const [vitalsForm, setVitalsForm] = useState({
-    bp: '',
-    weight: '',
-    hb: '',
-    medsCompliant: true,
+    bp_logged: '120/80',
+    weight_logged: 58,
+    hb_logged: 11.2,
+    ifa_given: 30,
+    tt_given: false,
     notes: '',
   });
+  const [savingVitals, setSavingVitals] = useState(false);
 
-  const handleScheduleVisit = (e: React.FormEvent) => {
+  const loadVisits = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/asha/visits', { cache: 'no-store' });
+      if (res.ok) {
+        setVisits(await res.json());
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadVisits();
+  }, [loadVisits]);
+
+  useEffect(() => {
+    if (!schedForm.mother_id && offlineMothers.length > 0) {
+      setSchedForm((p) => ({ ...p, mother_id: offlineMothers[0].id }));
+    }
+  }, [offlineMothers, schedForm.mother_id]);
+
+  const handleScheduleVisit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const selectedMother = offlineMothers.find((m) => m.id === newVisit.motherId) || offlineMothers[0];
-    const newVisitObj: ScheduledVisit = {
-      id: `v-new-${Date.now()}`,
-      motherId: newVisit.motherId,
-      motherName: selectedMother.name,
-      village: selectedMother.village,
-      date: newVisit.date || new Date().toISOString().split('T')[0],
-      time: newVisit.time,
-      status: 'pending',
-      notes: newVisit.notes,
-    };
-    setVisits((prev) => [newVisitObj, ...prev]);
-    setScheduleOpen(false);
-    setNewVisit({ motherId: '', date: '', time: '10:00 AM', notes: '' });
+    if (!schedForm.mother_id) return;
+    setSavingSched(true);
+    try {
+      const res = await fetch('/api/asha/visits', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(schedForm),
+      });
+      if (res.ok) {
+        setShowSchedule(false);
+        setSchedForm((p) => ({ ...p, notes: '' }));
+        await loadVisits();
+        await refreshMothers();
+      }
+    } finally {
+      setSavingSched(false);
+    }
   };
 
-  const handleLogVitalsSubmit = (e: React.FormEvent) => {
+  const handleCompleteVisit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!logVitalsOpen) return;
-
-    setVisits((prev) =>
-      prev.map((visit) =>
-        visit.id === logVitalsOpen.id
-          ? {
-              ...visit,
-              status: 'completed',
-              bpLogged: vitalsForm.bp || '120/80',
-              weightLogged: parseFloat(vitalsForm.weight) || 60,
-              hbLogged: parseFloat(vitalsForm.hb) || 11.5,
-              medsCompliant: vitalsForm.medsCompliant,
-              notes: vitalsForm.notes || visit.notes,
-            }
-          : visit
-      )
-    );
-
-    setLogVitalsOpen(null);
-    setVitalsForm({ bp: '', weight: '', hb: '', medsCompliant: true, notes: '' });
+    if (!completingVisit) return;
+    setSavingVitals(true);
+    try {
+      const res = await fetch('/api/asha/visits', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: completingVisit.id,
+          status: 'completed',
+          ...vitalsForm,
+        }),
+      });
+      if (res.ok) {
+        setCompletingVisit(null);
+        await loadVisits();
+        await refreshMothers();
+      }
+    } finally {
+      setSavingVitals(false);
+    }
   };
+
+  const filtered = visits.filter((v) => filter === 'all' || v.status === filter);
 
   return (
-    <AshaShell>
-      <div className="space-y-6 max-w-4xl mx-auto pb-12 relative">
-        
-        {/* ── HEADER PANEL WITH QUICK ACTION ── */}
-        <div className="flex justify-between items-center">
-          <div>
-            <h3 className="font-serif text-lg font-bold text-[#2A1525]">{t('visits')}</h3>
-            <p className="text-xs text-[#8A7A82]">Manage home health screenings and document medical compliances</p>
-          </div>
-          <button
-            onClick={() => setScheduleOpen(true)}
-            className="bg-[#C8877A] hover:bg-[#C8877A]/95 text-white shadow-md px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Schedule Visit</span>
-          </button>
+    <div className="space-y-6">
+      <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+        <div className="flex gap-2">
+          {(['all', 'scheduled', 'completed'] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`px-4 py-2 rounded-full text-xs font-semibold capitalize cursor-pointer ${
+                filter === f
+                  ? 'bg-[#2A1525] text-white'
+                  : 'bg-[#F5E8E6]/60 text-[#2A1525] hover:bg-[#F5E8E6]'
+              }`}
+            >
+              {f} ({f === 'all' ? visits.length : visits.filter((v) => v.status === f).length})
+            </button>
+          ))}
         </div>
 
-        {/* ── VISITS TIMELINE GRID ── */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Pending Visits Panel */}
-          <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-sm space-y-4">
-            <h4 className="font-serif text-base font-bold text-[#2A1525] flex items-center gap-2 border-b border-[#C8877A]/10 pb-2">
-              <Clock className="w-4.5 h-4.5 text-amber-500" /> Pending Screening Visits
-            </h4>
-            
-            <div className="space-y-3">
-              {visits.filter((v) => v.status === 'pending').map((visit) => (
-                <div
-                  key={visit.id}
-                  className="bg-[#FEFAF8] border border-[#C8877A]/10 rounded-2xl p-4 space-y-3 hover:border-[#C8877A]/25 transition-all"
-                >
-                  <div className="flex justify-between items-start">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-full bg-[#C8877A]/15 flex items-center justify-center font-serif text-xs font-bold text-[#C8877A]">
-                        {visit.motherName.charAt(0)}
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-[#2A1525]">{visit.motherName}</p>
-                        <p className="text-[10px] text-[#8A7A82]">{visit.village} Village</p>
-                      </div>
-                    </div>
-                    <span className="text-[10px] text-[#C8877A] font-semibold font-mono">
-                      {visit.date} · {visit.time}
-                    </span>
-                  </div>
-                  
-                  {visit.notes && (
-                    <p className="text-[11px] text-[#8A7A82] bg-white border border-[#C8877A]/5 p-2 rounded-lg italic">
-                      &quot;{visit.notes}&quot;
-                    </p>
-                  )}
-
-                  <div className="flex justify-end gap-2 pt-2 border-t border-[#C8877A]/5">
-                    <button
-                      onClick={() => {
-                        setLogVitalsOpen(visit);
-                        setVitalsForm({
-                          bp: '',
-                          weight: '',
-                          hb: '',
-                          medsCompliant: true,
-                          notes: visit.notes || '',
-                        });
-                      }}
-                      className="bg-[#2A1525] hover:bg-[#C8877A] text-white text-[10px] font-semibold px-3 py-1.5 rounded-lg transition-all"
-                    >
-                      Log Vitals & Complete
-                    </button>
-                  </div>
-                </div>
-              ))}
-
-              {visits.filter((v) => v.status === 'pending').length === 0 && (
-                <p className="text-center text-xs text-[#8A7A82] py-6">No pending scheduled visits.</p>
-              )}
-            </div>
-          </div>
-
-          {/* Completed Visit Logs */}
-          <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-sm space-y-4">
-            <h4 className="font-serif text-base font-bold text-[#2A1525] flex items-center gap-2 border-b border-[#C8877A]/10 pb-2">
-              <CheckCircle className="w-4.5 h-4.5 text-[#4CAF9A]" /> Completed Visit Reports
-            </h4>
-
-            <div className="space-y-3 max-h-[400px] overflow-y-auto pr-1">
-              {visits.filter((v) => v.status === 'completed').map((visit) => (
-                <div
-                  key={visit.id}
-                  className="bg-emerald-50/10 border border-emerald-100/50 rounded-2xl p-4 space-y-3"
-                >
-                  <div className="flex justify-between items-start">
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-full bg-emerald-100 flex items-center justify-center font-serif text-xs font-bold text-emerald-600">
-                        {visit.motherName.charAt(0)}
-                      </div>
-                      <div>
-                        <p className="text-xs font-bold text-[#2A1525]">{visit.motherName}</p>
-                        <p className="text-[10px] text-[#8A7A82]">Completed Screenings · {visit.village}</p>
-                      </div>
-                    </div>
-                    <span className="text-[9px] bg-emerald-50 text-emerald-600 font-bold border border-emerald-100 px-2 py-0.5 rounded-full">
-                      Logged Verified
-                    </span>
-                  </div>
-
-                  {/* Vitals Summary Pill Row */}
-                  <div className="grid grid-cols-4 gap-2 text-center text-[10px] bg-white p-2 rounded-xl border border-emerald-100/40">
-                    <div>
-                      <p className="text-[#8A7A82] text-[8px] uppercase tracking-wider">BP</p>
-                      <p className="font-semibold text-[#2A1525] font-mono">{visit.bpLogged}</p>
-                    </div>
-                    <div>
-                      <p className="text-[#8A7A82] text-[8px] uppercase tracking-wider">Weight</p>
-                      <p className="font-semibold text-[#2A1525] font-mono">{visit.weightLogged} kg</p>
-                    </div>
-                    <div>
-                      <p className="text-[#8A7A82] text-[8px] uppercase tracking-wider">Hb</p>
-                      <p className="font-semibold text-[#2A1525] font-mono">{visit.hbLogged} g/d</p>
-                    </div>
-                    <div>
-                      <p className="text-[#8A7A82] text-[8px] uppercase tracking-wider">Meds</p>
-                      <p className={`font-semibold text-[9px] ${visit.medsCompliant ? 'text-[#4CAF9A]' : 'text-red-500'}`}>
-                        {visit.medsCompliant ? 'Yes' : 'No'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {visit.notes && (
-                    <p className="text-[10px] text-[#8A7A82] bg-white p-2 rounded-lg border border-[#C8877A]/5 italic leading-snug">
-                      &quot;{visit.notes}&quot;
-                    </p>
-                  )}
-                </div>
-              ))}
-
-              {visits.filter((v) => v.status === 'completed').length === 0 && (
-                <p className="text-center text-xs text-[#8A7A82] py-6">No completed visits recorded.</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* ── VISITS CALENDAR TIMELINE VIEW ── */}
-        <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-sm">
-          <h4 className="font-serif text-base font-bold text-[#2A1525] mb-4">Calendar Schedule Tracker</h4>
-          <div className="grid grid-cols-7 gap-2 text-center text-xs border-b border-[#C8877A]/10 pb-2 mb-2 font-semibold text-[#8A7A82]">
-            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
-          </div>
-          <div className="grid grid-cols-7 gap-2 text-center h-20 text-xs">
-            {Array.from({ length: 14 }).map((_, i) => {
-              const dayNum = 17 + i;
-              const isToday = dayNum === 20;
-              const hasVisit = dayNum === 20 || dayNum === 21 || dayNum === 18;
-              return (
-                <div
-                  key={i}
-                  className={`p-2 rounded-xl flex flex-col justify-between border transition-all ${
-                    isToday
-                      ? 'bg-[#C8877A]/10 border-[#C8877A] font-bold text-[#C8877A]'
-                      : 'bg-[#FEFAF8] border-[#C8877A]/5 text-[#2A1525]/75'
-                  }`}
-                >
-                  <span>{dayNum}</span>
-                  {hasVisit && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C8877A] mx-auto mb-1 animate-pulse" />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* ── SCHEDULE NEW VISIT DIALOG (MODAL) ── */}
-        <AnimatePresence>
-          {scheduleOpen && (
-            <>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 0.3 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 bg-black z-40"
-                onClick={() => setScheduleOpen(false)}
-              />
-
-              <motion.div
-                initial={{ scale: 0.95, y: 15 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.95, y: 15 }}
-                className="fixed inset-x-4 top-1/4 md:left-1/3 md:right-1/3 bg-white border border-[#C8877A]/25 rounded-3xl p-6 shadow-2xl z-50 space-y-4"
-              >
-                <div className="flex justify-between items-center border-b border-[#C8877A]/10 pb-3">
-                  <h4 className="font-serif text-base font-bold text-[#2A1525] flex items-center gap-1.5">
-                    <Calendar className="w-5 h-5 text-[#C8877A]" /> Schedule Home Visit
-                  </h4>
-                  <button onClick={() => setScheduleOpen(false)} className="p-1 hover:bg-[#F5E8E6] rounded-full text-[#8A7A82]">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleScheduleVisit} className="space-y-4 text-xs">
-                  <div className="space-y-1">
-                    <label className="font-bold text-[#2A1525] block">Select Mother</label>
-                    <select
-                      value={newVisit.motherId}
-                      onChange={(e) => setNewVisit((prev) => ({ ...prev, motherId: e.target.value }))}
-                      required
-                      className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2 bg-white"
-                    >
-                      <option value="">Select pregnant mother...</option>
-                      {offlineMothers.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name} ({m.village})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="font-bold text-[#2A1525] block">Date</label>
-                      <input
-                        type="date"
-                        required
-                        value={newVisit.date}
-                        onChange={(e) => setNewVisit((prev) => ({ ...prev, date: e.target.value }))}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="font-bold text-[#2A1525] block">Time Slot</label>
-                      <input
-                        type="text"
-                        required
-                        value={newVisit.time}
-                        onChange={(e) => setNewVisit((prev) => ({ ...prev, time: e.target.value }))}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="font-bold text-[#2A1525] block">Screening Intent / Visit Notes</label>
-                    <textarea
-                      value={newVisit.notes}
-                      onChange={(e) => setNewVisit((prev) => ({ ...prev, notes: e.target.value }))}
-                      placeholder="e.g. Check blood sugar levels"
-                      className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2 h-14"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full bg-[#2A1525] hover:bg-[#C8877A] text-white py-2.5 rounded-xl font-semibold transition-all mt-2"
-                  >
-                    Confirm Visit Schedule
-                  </button>
-                </form>
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
-
-        {/* ── MANUAL VITALS ENTRY DIALOG (MODAL) ── */}
-        <AnimatePresence>
-          {logVitalsOpen && (
-            <>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 0.3 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 bg-black z-40"
-                onClick={() => setLogVitalsOpen(null)}
-              />
-
-              <motion.div
-                initial={{ scale: 0.95, y: 15 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.95, y: 15 }}
-                className="fixed inset-x-4 top-1/4 md:left-1/3 md:right-1/3 bg-white border border-[#C8877A]/25 rounded-3xl p-6 shadow-2xl z-50 space-y-4"
-              >
-                <div className="flex justify-between items-center border-b border-[#C8877A]/10 pb-3">
-                  <div>
-                    <h4 className="font-serif text-base font-bold text-[#2A1525] flex items-center gap-1.5">
-                      <ClipboardList className="w-5 h-5 text-[#4CAF9A]" /> Log Screening Vitals
-                    </h4>
-                    <p className="text-[10px] text-[#8A7A82] mt-0.5">Mother: {logVitalsOpen.motherName}</p>
-                  </div>
-                  <button onClick={() => setLogVitalsOpen(null)} className="p-1 hover:bg-[#F5E8E6] rounded-full text-[#8A7A82]">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <form onSubmit={handleLogVitalsSubmit} className="space-y-4 text-xs">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="font-bold text-[#2A1525] block flex items-center gap-1">
-                        <Heart className="w-3.5 h-3.5 text-red-500" /> BP (mmHg)
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={vitalsForm.bp}
-                        onChange={(e) => setVitalsForm((prev) => ({ ...prev, bp: e.target.value }))}
-                        placeholder="e.g. 120/80"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="font-bold text-[#2A1525] block flex items-center gap-1">
-                        <Scale className="w-3.5 h-3.5 text-indigo-500" /> Weight (Kg)
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        value={vitalsForm.weight}
-                        onChange={(e) => setVitalsForm((prev) => ({ ...prev, weight: e.target.value }))}
-                        placeholder="e.g. 62"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="font-bold text-[#2A1525] block">Hemoglobin (Hb g/dL)</label>
-                      <input
-                        type="text"
-                        required
-                        value={vitalsForm.hb}
-                        onChange={(e) => setVitalsForm((prev) => ({ ...prev, hb: e.target.value }))}
-                        placeholder="e.g. 10.8"
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="font-bold text-[#2A1525] block">Medication Compliance</label>
-                      <select
-                        value={vitalsForm.medsCompliant ? 'yes' : 'no'}
-                        onChange={(e) => setVitalsForm((prev) => ({ ...prev, medsCompliant: e.target.value === 'yes' }))}
-                        className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2 bg-white"
-                      >
-                        <option value="yes">Compliant (Taken)</option>
-                        <option value="no">Non-Compliant (Missed)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="font-bold text-[#2A1525] block">Screening Observation Notes</label>
-                    <textarea
-                      value={vitalsForm.notes}
-                      onChange={(e) => setVitalsForm((prev) => ({ ...prev, notes: e.target.value }))}
-                      placeholder="Enter details of visit..."
-                      className="w-full border border-[#C8877A]/20 rounded-xl px-3 py-2 h-14"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full bg-[#4CAF9A] hover:bg-[#4CAF9A]/95 text-white py-2.5 rounded-xl font-semibold transition-all mt-2"
-                  >
-                    Save Report & Complete Visit
-                  </button>
-                </form>
-              </motion.div>
-            </>
-          )}
-        </AnimatePresence>
-
+        <button
+          onClick={() => setShowSchedule(true)}
+          disabled={offlineMothers.length === 0}
+          className="px-4 py-2.5 rounded-full bg-[#C8877A] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#b57366] cursor-pointer disabled:opacity-50"
+        >
+          <Plus className="w-4 h-4" /> Schedule Home Visit
+        </button>
       </div>
-    </AshaShell>
+
+      {loading ? (
+        <div className="py-12 flex justify-center items-center gap-2 text-xs text-[#8A7A82]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#C8877A]" /> Loading visits from MySQL...
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-white border border-[#C8877A]/15 rounded-3xl p-10 text-center text-xs text-[#8A7A82]">
+          No home visits found in this category. Schedule a visit to track field ANC/PNC logs.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filtered.map((visit) => (
+            <motion.div
+              key={visit.id}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="bg-white border border-[#C8877A]/15 rounded-3xl p-5 shadow-sm flex flex-col justify-between gap-4"
+            >
+              <div>
+                <div className="flex justify-between items-start mb-2">
+                  <div>
+                    <h3 className="font-serif text-lg font-bold text-[#2A1525]">{visit.mother_name}</h3>
+                    <p className="text-xs text-[#8A7A82] flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#C8877A]" />
+                      {visit.village || 'Area N/A'} • Week {visit.week}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
+                      visit.status === 'completed'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    {visit.visit_type} • {visit.status}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-4 text-xs text-[#2A1525]/80 mt-3">
+                  <span className="flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-[#C8877A]" /> {visit.visit_date}
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-[#C8877A]" /> {visit.visit_time}
+                  </span>
+                </div>
+
+                {visit.status === 'completed' && (
+                  <div className="mt-3 bg-[#FEFAF8] border border-[#C8877A]/15 rounded-xl p-3 text-xs grid grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-[10px] text-[#8A7A82] block">BP</span>
+                      <span className="font-mono font-bold">{visit.bp_logged || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#8A7A82] block">Hb</span>
+                      <span className="font-mono font-bold">{visit.hb_logged ?? '—'} g/dL</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#8A7A82] block">IFA Given</span>
+                      <span className="font-mono font-bold">{visit.ifa_given} tabs</span>
+                    </div>
+                  </div>
+                )}
+
+                {visit.notes && <p className="text-xs text-[#8A7A82] mt-2">{visit.notes}</p>}
+              </div>
+
+              {visit.status !== 'completed' ? (
+                <button
+                  onClick={() => {
+                    setCompletingVisit(visit);
+                    setVitalsForm({
+                      bp_logged: '120/80',
+                      weight_logged: 58,
+                      hb_logged: 11.0,
+                      ifa_given: 30,
+                      tt_given: false,
+                      notes: visit.notes || '',
+                    });
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-[#2A1525] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#3d2136] cursor-pointer"
+                >
+                  <ClipboardCheck className="w-4 h-4 text-[#D8A48F]" /> Log Vitals & Complete Visit
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 text-xs text-emerald-600 font-semibold">
+                  <CheckCircle2 className="w-4 h-4" /> Synced to Mother Profile
+                </div>
+              )}
+            </motion.div>
+          ))}
+        </div>
+      )}
+
+      {/* Schedule Visit Modal */}
+      {showSchedule && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A1525]/50 backdrop-blur-sm p-4">
+          <form onSubmit={handleScheduleVisit} className="bg-white rounded-3xl p-6 w-full max-w-md space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-serif text-lg font-bold text-[#2A1525]">Schedule Home Visit</h3>
+              <button type="button" onClick={() => setShowSchedule(false)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Mother</span>
+                <select
+                  value={schedForm.mother_id}
+                  onChange={(e) => setSchedForm({ ...schedForm, mother_id: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#C8877A]/20"
+                >
+                  {offlineMothers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.village})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-[#8A7A82]">Date</span>
+                  <input
+                    type="date"
+                    required
+                    value={schedForm.visit_date}
+                    onChange={(e) => setSchedForm({ ...schedForm, visit_date: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#C8877A]/20"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-[#8A7A82]">Time</span>
+                  <input
+                    type="time"
+                    value={schedForm.visit_time}
+                    onChange={(e) => setSchedForm({ ...schedForm, visit_time: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl border border-[#C8877A]/20"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Visit Type</span>
+                <select
+                  value={schedForm.visit_type}
+                  onChange={(e) => setSchedForm({ ...schedForm, visit_type: e.target.value })}
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#C8877A]/20"
+                >
+                  <option value="ANC">ANC Checkup</option>
+                  <option value="PNC">PNC Post-Natal Visit</option>
+                  <option value="Routine">Routine Home Visit</option>
+                  <option value="Emergency">Emergency Follow-up</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Notes</span>
+                <input
+                  type="text"
+                  value={schedForm.notes}
+                  onChange={(e) => setSchedForm({ ...schedForm, notes: e.target.value })}
+                  placeholder="e.g. Check BP and deliver IFA tablets"
+                  className="w-full px-3 py-2.5 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSchedule(false)}
+                className="px-4 py-2 rounded-xl border border-[#C8877A]/20 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingSched}
+                className="px-5 py-2 rounded-xl bg-[#C8877A] text-white text-xs font-semibold cursor-pointer"
+              >
+                {savingSched ? 'Scheduling...' : 'Save Visit'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Complete Visit & Log Vitals Modal */}
+      {completingVisit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2A1525]/50 backdrop-blur-sm p-4">
+          <form onSubmit={handleCompleteVisit} className="bg-white rounded-3xl p-6 w-full max-w-md space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-serif text-lg font-bold text-[#2A1525]">
+                Log Vitals — {completingVisit.mother_name}
+              </h3>
+              <button type="button" onClick={() => setCompletingVisit(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">BP (mmHg)</span>
+                <input
+                  type="text"
+                  value={vitalsForm.bp_logged}
+                  onChange={(e) => setVitalsForm({ ...vitalsForm, bp_logged: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Hemoglobin (g/dL)</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={vitalsForm.hb_logged}
+                  onChange={(e) =>
+                    setVitalsForm({ ...vitalsForm, hb_logged: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">Weight (kg)</span>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={vitalsForm.weight_logged}
+                  onChange={(e) =>
+                    setVitalsForm({ ...vitalsForm, weight_logged: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-[#8A7A82]">IFA Tablets Given</span>
+                <input
+                  type="number"
+                  value={vitalsForm.ifa_given}
+                  onChange={(e) =>
+                    setVitalsForm({ ...vitalsForm, ifa_given: Number(e.target.value) })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+                />
+              </label>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#2A1525]">
+              <input
+                type="checkbox"
+                checked={vitalsForm.tt_given}
+                onChange={(e) => setVitalsForm({ ...vitalsForm, tt_given: e.target.checked })}
+              />
+              <span>TT Immunization Dose Administered</span>
+            </label>
+
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-[#8A7A82]">Field Notes</span>
+              <textarea
+                rows={2}
+                value={vitalsForm.notes}
+                onChange={(e) => setVitalsForm({ ...vitalsForm, notes: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-[#C8877A]/20"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCompletingVisit(null)}
+                className="px-4 py-2 rounded-xl border border-[#C8877A]/20 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingVitals}
+                className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                {savingVitals ? 'Saving...' : 'Complete & Sync'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }

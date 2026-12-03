@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useLanguage } from './LanguageContext';
+import { useDoctorData } from './DoctorDataContext';
 import {
   LayoutDashboard,
   Users,
@@ -24,6 +25,15 @@ interface SidebarProps {
 export default function DoctorSidebar({ onClose }: SidebarProps) {
   const pathname = usePathname();
   const { t } = useLanguage();
+  const { doctorProfile } = useDoctorData();
+
+  const initials = (doctorProfile?.name || 'DR')
+    .replace(/^Dr\.?\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'DR';
 
   const menuItems = [
     {
@@ -142,14 +152,18 @@ export default function DoctorSidebar({ onClose }: SidebarProps) {
         )}
       </nav>
 
-      {/* Footer Info */}
+      {/* Authenticated Doctor Footer Info */}
       <div className="p-4 border-t border-[#C8877A]/10 bg-black/10 flex items-center space-x-3 text-xs">
-        <div className="h-8 w-8 rounded-full bg-[#C8877A]/20 border border-[#C8877A]/40 flex items-center justify-center font-bold text-[#C8877A]">
-          SR
+        <div className="h-8 w-8 rounded-full bg-[#C8877A]/20 border border-[#C8877A]/40 flex items-center justify-center font-bold text-[#C8877A] shrink-0">
+          {initials}
         </div>
-        <div className="flex flex-col">
-          <span className="font-semibold text-white">Dr. Shreya Roy</span>
-          <span className="text-[#C4A8D4]/70 text-[10px]">Senior OB-GYN</span>
+        <div className="flex flex-col min-w-0">
+          <span className="font-semibold text-white truncate">
+            {doctorProfile?.name || 'Loading...'}
+          </span>
+          <span className="text-[#C4A8D4]/70 text-[10px] truncate">
+            {doctorProfile?.specialization || 'OB-GYN'}
+          </span>
         </div>
       </div>
     </aside>

@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAncData } from '../components/AncDataContext';
 import { useLanguage } from '../components/LanguageContext';
-import { mockAshaWorkers } from '../data';
 import { 
   Send, MessageSquare, Phone, MapPin, 
   Users, Megaphone, CheckCheck
@@ -15,39 +14,55 @@ const messageTemplates = [
   { id: 'usg', title: 'USG Slot Allocation', text: 'SCHEDULING: Coordinate with mothers in trimester 1 (weeks 11-13) to register scan appointments at the Area Referral Hospital.' }
 ];
 
+function getInitials(name: string): string {
+  return (name || 'AW')
+    .split(' ')
+    .filter(Boolean)
+    .map(w => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+}
+
 export default function AncMessages() {
-  const { messages, sendMessage } = useAncData();
+  const { messages, ashaWorkers, mothers, sendMessage } = useAncData();
   const { t } = useLanguage();
 
-  const [selectedAshaId, setSelectedAshaId] = useState(mockAshaWorkers[0].id);
+  const [selectedAshaId, setSelectedAshaId] = useState('');
   const [inputText, setInputText] = useState('');
   const [showBroadcastDropdown, setShowBroadcastDropdown] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!selectedAshaId && ashaWorkers.length > 0) {
+      setSelectedAshaId(ashaWorkers[0].id);
+    }
+  }, [ashaWorkers, selectedAshaId]);
+
   // Find active worker details
-  const activeAsha = mockAshaWorkers.find(a => a.id === selectedAshaId) || mockAshaWorkers[0];
+  const activeAsha = ashaWorkers.find(a => a.id === selectedAshaId) || ashaWorkers[0];
 
   // Filter messages for the current worker thread
-  const threadMessages = messages.filter(msg => msg.ashaId === selectedAshaId);
+  const threadMessages = activeAsha ? messages.filter(msg => msg.ashaId === activeAsha.id) : [];
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
+    if (!inputText.trim() || !activeAsha) return;
 
-    sendMessage(selectedAshaId, inputText.trim());
+    sendMessage(activeAsha.id, inputText.trim());
     setInputText('');
   };
 
   const handleSendTemplate = (templateText: string, target: 'single' | 'all') => {
     if (target === 'single') {
-      sendMessage(selectedAshaId, templateText);
+      if (!activeAsha) return;
+      sendMessage(activeAsha.id, templateText);
       setToast(`Template message sent to ${activeAsha.name}.`);
     } else {
-      // Send to all ASHA workers
-      mockAshaWorkers.forEach(worker => {
+      ashaWorkers.forEach(worker => {
         sendMessage(worker.id, templateText);
       });
-      setToast(`Global template broadcast sent to all ${mockAshaWorkers.length} ASHA workers.`);
+      setToast(`Global template broadcast sent to all ${ashaWorkers.length} ASHA workers.`);
     }
     
     setShowBroadcastDropdown(false);
@@ -129,49 +144,55 @@ export default function AncMessages() {
           </div>
           
           <div className="flex-1 overflow-y-auto divide-y divide-[#C8877A]/05">
-            {mockAshaWorkers.map(worker => {
-              const active = selectedAshaId === worker.id;
-              const hasUnread = messages.some(m => m.ashaId === worker.id && m.sender === 'asha' && !m.read);
+            {ashaWorkers.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#8A7A82]">
+                No registered ASHA field workers found.
+              </div>
+            ) : (
+              ashaWorkers.map(worker => {
+                const active = activeAsha?.id === worker.id;
+                const hasUnread = messages.some(m => m.ashaId === worker.id && m.sender === 'asha' && !m.read);
+                const activeMothersCount = mothers.filter(
+                  m => m.assignedAshaId === worker.id || m.assignedAshaName === worker.name
+                ).length;
 
-              return (
-                <button
-                  key={worker.id}
-                  onClick={() => setSelectedAshaId(worker.id)}
-                  className={`w-full text-left p-4 flex items-center justify-between transition-colors ${
-                    active 
-                      ? 'bg-[#C8877A]/10 border-l-2 border-l-[#C8877A]' 
-                      : 'hover:bg-[#FEFAF8]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    {/* Status dot */}
-                    <div className="relative">
-                      <div className="w-10 h-10 rounded-xl bg-[#2A1525] flex items-center justify-center text-[#FEFAF8] font-bold text-xs">
-                        {worker.avatarText}
+                return (
+                  <button
+                    key={worker.id}
+                    onClick={() => setSelectedAshaId(worker.id)}
+                    className={`w-full text-left p-4 flex items-center justify-between transition-colors ${
+                      active 
+                        ? 'bg-[#C8877A]/10 border-l-2 border-l-[#C8877A]' 
+                        : 'hover:bg-[#FEFAF8]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="relative">
+                        <div className="w-10 h-10 rounded-xl bg-[#2A1525] flex items-center justify-center text-[#FEFAF8] font-bold text-xs">
+                          {getInitials(worker.name)}
+                        </div>
+                        <span className="absolute -bottom-1 -right-1 w-3 h-3 rounded-full border-2 border-white bg-green-500" />
                       </div>
-                      <span className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full border-2 border-white ${
-                        worker.status === 'active' ? 'bg-green-500' : 'bg-gray-400'
-                      }`} />
+                      <div>
+                        <span className="font-bold text-[#2A1525] text-xs block">{worker.name}</span>
+                        <span className="text-[10px] text-[#8A7A82] font-mono flex items-center gap-1">
+                          <MapPin className="w-3 h-3" /> {worker.village || worker.sector || 'PHC Field Sector'}
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <span className="font-bold text-[#2A1525] text-xs block">{worker.name}</span>
-                      <span className="text-[10px] text-[#8A7A82] font-mono flex items-center gap-1">
-                        <MapPin className="w-3 h-3" /> {worker.village}
-                      </span>
-                    </div>
-                  </div>
 
-                  <div className="text-right flex flex-col items-end gap-1">
-                    <span className="text-[9px] font-mono font-bold text-[#8A7A82] bg-white border border-[#C8877A]/10 px-1.5 py-0.5 rounded">
-                      {worker.activeMothersCount} Mothers
-                    </span>
-                    {hasUnread && (
-                      <span className="w-2.5 h-2.5 bg-[#C8877A] rounded-full" />
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+                    <div className="text-right flex flex-col items-end gap-1">
+                      <span className="text-[9px] font-mono font-bold text-[#8A7A82] bg-white border border-[#C8877A]/10 px-1.5 py-0.5 rounded">
+                        {activeMothersCount} Mothers
+                      </span>
+                      {hasUnread && (
+                        <span className="w-2.5 h-2.5 bg-[#C8877A] rounded-full" />
+                      )}
+                    </div>
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
 
@@ -181,18 +202,18 @@ export default function AncMessages() {
           <div className="p-4 border-b border-[#C8877A]/10 bg-[#FEFAF8] flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-[#C8877A]/15 border border-[#C8877A]/30 flex items-center justify-center text-[#C8877A] font-bold text-sm">
-                {activeAsha.avatarText}
+                {getInitials(activeAsha?.name || 'ASHA')}
               </div>
               <div>
-                <h3 className="text-xs font-bold text-[#2A1525] block">{activeAsha.name}</h3>
+                <h3 className="text-xs font-bold text-[#2A1525] block">{activeAsha?.name || 'Select ASHA Worker'}</h3>
                 <span className="text-[10px] text-[#8A7A82] font-mono flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5" /> {activeAsha.phone} • Village Sector: {activeAsha.village}
+                  <Phone className="w-3.5 h-3.5" /> {activeAsha?.phone || 'N/A'} • Sector: {activeAsha?.village || activeAsha?.sector || 'Field Hub'}
                 </span>
               </div>
             </div>
             <div className="flex items-center gap-1 bg-green-50 text-green-700 text-[10px] font-bold px-2 py-1 rounded font-mono border border-green-200">
               <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-              <span>{activeAsha.status.toUpperCase()}</span>
+              <span>ACTIVE</span>
             </div>
           </div>
 
@@ -236,7 +257,7 @@ export default function AncMessages() {
           <form onSubmit={handleSend} className="p-3 bg-[#FEFAF8] border-t border-[#C8877A]/10 flex gap-2">
             <input
               type="text"
-              placeholder={`Send message to ASHA worker ${activeAsha.name}...`}
+              placeholder={`Send message to ASHA worker ${activeAsha?.name || 'field staff'}...`}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               className="flex-1 bg-white border border-[#C8877A]/15 text-[#2A1525] text-xs px-3.5 py-2.5 rounded-xl outline-none focus:border-[#C8877A] shadow-inner"

@@ -1,23 +1,31 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAncData } from '../components/AncDataContext';
 import { useLanguage } from '../components/LanguageContext';
-import { mockAshaWorkers } from '../data';
 import { 
   Activity, ShieldAlert, Check, Clock, Phone, 
   Hospital, Navigation, AlertOctagon
 } from 'lucide-react';
 
 export default function AncReferrals() {
-  const { referrals, mothers, addReferral, updateReferralStatus } = useAncData();
+  const { referrals, mothers, ashaWorkers, doctors, addReferral, updateReferralStatus } = useAncData();
   const { t } = useLanguage();
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [selectedMotherId, setSelectedMotherId] = useState('');
   const [reason, setReason] = useState('');
-  const [targetHospital, setTargetHospital] = useState('City Maternity & District Hospital');
-  const [escortAshaId, setEscortAshaId] = useState(mockAshaWorkers[0].id);
+  const [targetHospital, setTargetHospital] = useState('');
+  const [escortAshaId, setEscortAshaId] = useState('');
+
+  useEffect(() => {
+    if (!targetHospital && doctors.length > 0) {
+      setTargetHospital(doctors[0].hospital_name);
+    }
+    if (!escortAshaId && ashaWorkers.length > 0) {
+      setEscortAshaId(ashaWorkers[0].id);
+    }
+  }, [doctors, ashaWorkers, targetHospital, escortAshaId]);
 
   // Custom log text state for manual telemetry updates
   const [customLogs, setCustomLogs] = useState<Record<string, string>>({});
@@ -37,10 +45,10 @@ export default function AncReferrals() {
       motherId: selectedMotherId,
       motherName: mother.name,
       reason,
-      sourcePHC: 'Nelamangala PHC Hub',
-      targetHospital,
-      doctorInCharge: 'Dr. Shreya Roy',
-      escortAshaId,
+      sourcePHC: mother.village ? `${mother.village} PHC Hub` : 'ANC Operations Hub',
+      targetHospital: targetHospital || mother.nearestHospital || 'District Referral Maternity Hospital',
+      doctorInCharge: mother.assignedDoctor || doctors[0]?.name || 'Duty OB-GYN',
+      escortAshaId: escortAshaId || mother.assignedAshaId || ashaWorkers[0]?.id || '',
       status: 'initiated',
       etaMinutes: 30
     });
@@ -145,9 +153,15 @@ export default function AncReferrals() {
                 onChange={(e) => setTargetHospital(e.target.value)}
                 className="w-full bg-[#FEFAF8] border border-[#C8877A]/15 text-[#2A1525] text-xs font-medium rounded-xl p-2.5 outline-none focus:border-[#C8877A]"
               >
-                <option value="City Maternity & District Hospital">District Maternity Hospital</option>
-                <option value="Sri Jayadeva Emergency Medical Center">Jayadeva Emergency Hub</option>
-                <option value="Nelamangala Area Referral Hospital">Nelamangala Area Referral</option>
+                {Array.from(new Set([
+                  ...(mothers.find(m => m.id === selectedMotherId)?.nearestHospital
+                    ? [mothers.find(m => m.id === selectedMotherId)!.nearestHospital]
+                    : []),
+                  ...doctors.map(d => d.hospital_name).filter(Boolean),
+                  'District Referral Maternity Hospital',
+                ])).map(h => (
+                  <option key={h} value={h}>{h}</option>
+                ))}
               </select>
             </div>
 
@@ -159,7 +173,7 @@ export default function AncReferrals() {
                 onChange={(e) => setEscortAshaId(e.target.value)}
                 className="w-full bg-[#FEFAF8] border border-[#C8877A]/15 text-[#2A1525] text-xs font-medium rounded-xl p-2.5 outline-none focus:border-[#C8877A]"
               >
-                {mockAshaWorkers.map(a => (
+                {ashaWorkers.map(a => (
                   <option key={a.id} value={a.id}>{a.name} ({a.village})</option>
                 ))}
               </select>
@@ -221,7 +235,7 @@ export default function AncReferrals() {
                 </div>
               ) : (
                 activeReferrals.map((ref, idx) => {
-                  const escort = mockAshaWorkers.find(a => a.id === ref.escortAshaId);
+                  const escort = ashaWorkers.find(a => a.id === ref.escortAshaId || a.name === ref.escortAshaId);
                   const currentCustomLog = customLogs[ref.id] || '';
 
                   return (

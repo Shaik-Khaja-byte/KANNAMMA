@@ -32,10 +32,12 @@ export default function PatientDossier({ params }: { params: { id: string } }) {
   const { t, language } = useLanguage();
   const {
     patients,
+    assignedPatients,
     reports,
     prescriptions,
     addObservation,
-    triggerEmergencySOS
+    triggerEmergencySOS,
+    updateAssignmentStatus
   } = useDoctorData();
 
   const [isMounted, setIsMounted] = useState(false);
@@ -46,6 +48,14 @@ export default function PatientDossier({ params }: { params: { id: string } }) {
   const [showSOSModal, setShowSOSModal] = useState(false);
   const [sosReason, setSosReason] = useState('');
   const [sosHospital, setSosHospital] = useState('City Maternity & District Hospital');
+
+  // Inline new vitals logging for longitudinal growth
+  const [logBp, setLogBp] = useState('');
+  const [logHb, setLogHb] = useState('');
+  const [logWeight, setLogWeight] = useState('');
+  const [logFhr, setLogFhr] = useState('');
+  const [logWeek, setLogWeek] = useState('');
+  const [loggingVitals, setLoggingVitals] = useState(false);
 
   // Load mount guard for Recharts
   useEffect(() => {
@@ -66,21 +76,51 @@ export default function PatientDossier({ params }: { params: { id: string } }) {
   }, [isRecording]);
 
   const patient = patients.find((p) => p.id === params.id);
+  const assignedRecord = assignedPatients.find((a) => String(a.mother_id) === params.id);
   if (!patient) {
     return (
       <div className="text-center py-12 space-y-4">
-        <h2 className="font-serif text-2xl font-bold text-[#2A1525]">Patient Not Found</h2>
-        <p className="text-sm text-[#2A1525]/60">The dossier ID does not match any registered mother.</p>
+        <h2 className="font-serif text-2xl font-bold text-[#2A1525]">Patient Not Found or Not Assigned</h2>
+        <p className="text-sm text-[#2A1525]/60">
+          Strict isolation is active: this mother is either unregistered or not currently appointed to your profile.
+        </p>
         <Link
-          href="/doctor/queue"
+          href="/doctor/dashboard"
           className="inline-flex items-center space-x-2 text-sm text-[#C8877A] font-bold hover:underline"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Back to Triage Queue</span>
+          <span>Back to Clinical Dashboard</span>
         </Link>
       </div>
     );
   }
+
+  const handleLogVitals = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignedRecord) return;
+    setLoggingVitals(true);
+    try {
+      await updateAssignmentStatus(
+        assignedRecord.assignment_id,
+        assignedRecord.consultation_status,
+        assignedRecord.doctor_remarks || 'Longitudinal checkup logged',
+        {
+          bp: logBp.trim() || undefined,
+          hb_level: logHb ? Number(logHb) : undefined,
+          weight: logWeight ? Number(logWeight) : undefined,
+          fhr: logFhr ? Number(logFhr) : undefined,
+          gestational_week: logWeek ? Number(logWeek) : undefined,
+        }
+      );
+      setLogBp('');
+      setLogHb('');
+      setLogWeight('');
+      setLogFhr('');
+      setLogWeek('');
+    } finally {
+      setLoggingVitals(false);
+    }
+  };
 
   const latestVitals = patient.vitalsHistory[patient.vitalsHistory.length - 1];
   const patientReports = reports.filter((r) => r.patientId === patient.id);
@@ -269,25 +309,113 @@ export default function PatientDossier({ params }: { params: { id: string } }) {
             </div>
           )}
 
-          {/* Line Chart */}
-          <div className="h-64 bg-[#FEFAF8]/50 border border-[#C8877A]/10 p-4 rounded-xl">
-            {isMounted ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={patient.vitalsHistory} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#C8877A/10" vertical={false} />
-                  <XAxis dataKey="date" stroke="#2A1525" style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
-                  <YAxis stroke="#2A1525" style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
-                  <Tooltip contentStyle={{ background: '#FFFFFF', border: '1px solid #C8877A/30', borderRadius: '8px', fontSize: '12px' }} />
-                  <Legend wrapperStyle={{ fontSize: '10px' }} />
-                  <Line type="monotone" dataKey="systolic" stroke="#C8877A" name="Systolic BP" strokeWidth={2} dot={{ r: 4 }} />
-                  <Line type="monotone" dataKey="diastolic" stroke="#C4A8D4" name="Diastolic BP" strokeWidth={2} dot={{ r: 4 }} />
-                  <Line type="monotone" dataKey="fhr" stroke="#C8385A" name="Fetal Heart Rate" strokeWidth={1.5} strokeDasharray="3 3" dot={{ r: 3 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-full flex items-center justify-center text-xs text-[#2A1525]/40 italic">
-                Loading clinical charting dashboard...
+          {/* Longitudinal Line Chart */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#2A1525]">
+                {assignedRecord?.is_preseeded
+                  ? `Longitudinal Pregnancy Progression (${patient.vitalsHistory.length} ANC checkpoints)`
+                  : `Recorded Clinical Trajectory (${patient.vitalsHistory.length} point${patient.vitalsHistory.length === 1 ? '' : 's'})`}
+              </span>
+              <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#F5E8E6] text-[#2A1525] font-semibold">
+                Trimester {patient.trimester} • Week {patient.week}
+              </span>
+            </div>
+
+            {patient.vitalsHistory.length <= 1 && !assignedRecord?.is_preseeded && (
+              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900 space-y-1">
+                <p className="font-bold">Early-Stage / Baseline Registration</p>
+                <p>
+                  Only the mother&apos;s actual registration baseline (Week {patient.week}) is recorded—no prior history is fabricated. The chart below grows organically with each completed ASHA home visit or doctor consultation logged below.
+                </p>
               </div>
+            )}
+
+            <div className="h-64 bg-[#FEFAF8]/50 border border-[#C8877A]/10 p-4 rounded-xl">
+              {isMounted ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={patient.vitalsHistory} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#C8877A/10" vertical={false} />
+                    <XAxis dataKey="date" stroke="#2A1525" style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
+                    <YAxis stroke="#2A1525" style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
+                    <Tooltip contentStyle={{ background: '#FFFFFF', border: '1px solid #C8877A/30', borderRadius: '8px', fontSize: '12px' }} />
+                    <Legend wrapperStyle={{ fontSize: '10px' }} />
+                    <Line type="monotone" dataKey="systolic" stroke="#C8877A" name="Systolic BP" strokeWidth={2} dot={{ r: 5 }} />
+                    <Line type="monotone" dataKey="diastolic" stroke="#C4A8D4" name="Diastolic BP" strokeWidth={2} dot={{ r: 5 }} />
+                    <Line type="monotone" dataKey="fhr" stroke="#C8385A" name="Fetal Heart Rate" strokeWidth={1.5} strokeDasharray="3 3" dot={{ r: 4 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-xs text-[#2A1525]/40 italic">
+                  Loading clinical charting dashboard...
+                </div>
+              )}
+            </div>
+
+            {assignedRecord && (
+              <form onSubmit={handleLogVitals} className="grid grid-cols-2 sm:grid-cols-6 gap-2 bg-[#FEFAF8] border border-[#C8877A]/15 p-3 rounded-xl text-xs items-end">
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold text-[#8A7A82] uppercase">Week</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={42}
+                    value={logWeek}
+                    onChange={(e) => setLogWeek(e.target.value)}
+                    placeholder={String(patient.week)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-white"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold text-[#8A7A82] uppercase">BP</span>
+                  <input
+                    type="text"
+                    value={logBp}
+                    onChange={(e) => setLogBp(e.target.value)}
+                    placeholder="122/80"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-white"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold text-[#8A7A82] uppercase">Hb (g/dL)</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={logHb}
+                    onChange={(e) => setLogHb(e.target.value)}
+                    placeholder="11.2"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-white"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold text-[#8A7A82] uppercase">Weight (kg)</span>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={logWeight}
+                    onChange={(e) => setLogWeight(e.target.value)}
+                    placeholder="60"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-white"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-bold text-[#8A7A82] uppercase">FHR (bpm)</span>
+                  <input
+                    type="number"
+                    value={logFhr}
+                    onChange={(e) => setLogFhr(e.target.value)}
+                    placeholder="142"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#C8877A]/20 bg-white"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={loggingVitals}
+                  className="px-3 py-2 rounded-lg bg-[#2A1525] text-white font-bold hover:bg-[#3e2036] cursor-pointer"
+                >
+                  {loggingVitals ? 'Logging...' : '+ Add Point'}
+                </button>
+              </form>
             )}
           </div>
         </div>

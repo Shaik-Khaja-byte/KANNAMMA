@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 
 export default function AncReports() {
-  const { reports, mothers, addReport, verifyReport } = useAncData();
+  const { reports, mothers, doctors, addReport, verifyReport } = useAncData();
   const { t } = useLanguage();
 
   const [selectedMotherId, setSelectedMotherId] = useState('');
@@ -79,8 +79,11 @@ export default function AncReports() {
   };
 
   const handleVerify = (id: string) => {
-    verifyReport(id, 'Dr. Shreya Roy');
-    setToast("Report verified successfully by Dr. Shreya Roy.");
+    const targetReport = reports.find(r => r.id === id);
+    const linkedMother = mothers.find(m => m.id === targetReport?.motherId);
+    const verifier = linkedMother?.assignedDoctor || doctors[0]?.name || 'ANC Duty Medical Officer';
+    verifyReport(id, verifier);
+    setToast(`Report verified successfully by ${verifier}.`);
     setTimeout(() => setToast(null), 4000);
   };
 

@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useLanguage } from '../components/LanguageContext';
 import { useDoctorData } from '../components/DoctorDataContext';
-
 import {
   ResponsiveContainer,
   LineChart,
@@ -22,16 +21,23 @@ import {
   Scatter
 } from 'recharts';
 
+const WEEK_BUCKETS = [
+  { label: 'W1-12', min: 1, max: 12 },
+  { label: 'W13-20', min: 13, max: 20 },
+  { label: 'W21-28', min: 21, max: 28 },
+  { label: 'W29-36', min: 29, max: 36 },
+  { label: 'W37-42', min: 37, max: 42 },
+];
+
 export default function AnalyticsHud() {
   const { t } = useLanguage();
-  const { patients } = useDoctorData();
+  const { patients, assignedPatients, loadingPatients } = useDoctorData();
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
     setIsMounted(true);
   }, []);
 
-  // 1. Risk Distribution data
   const redCount = patients.filter((p) => p.riskLevel === 'red').length;
   const yellowCount = patients.filter((p) => p.riskLevel === 'yellow').length;
   const greenCount = patients.filter((p) => p.riskLevel === 'green').length;
@@ -39,42 +45,56 @@ export default function AnalyticsHud() {
   const riskData = [
     { name: 'Critical Red', value: redCount, color: '#EF4444' },
     { name: 'Moderate Yellow', value: yellowCount, color: '#F59E0B' },
-    { name: 'Normal Green', value: greenCount, color: '#10B981' }
+    { name: 'Normal Green', value: greenCount, color: '#10B981' },
   ];
 
-  // 2. Village Density data
-  const villageCounts: Record<string, number> = {};
-  patients.forEach((p) => {
-    villageCounts[p.village] = (villageCounts[p.village] || 0) + 1;
-  });
-  const villageData = Object.keys(villageCounts).map((key) => ({
-    village: key,
-    mothers: villageCounts[key]
-  }));
+  const villageData = useMemo(() => {
+    const villageCounts: Record<string, number> = {};
+    patients.forEach((p) => {
+      const v = p.village || 'Unassigned';
+      villageCounts[v] = (villageCounts[v] || 0) + 1;
+    });
+    return Object.keys(villageCounts).map((key) => ({
+      village: key,
+      mothers: villageCounts[key],
+    }));
+  }, [patients]);
 
-  // 3. Blood Pressure Scatter data
-  const bpScatterData = patients.flatMap((p) =>
-    p.vitalsHistory.map((v) => ({
-      systolic: v.systolic,
-      diastolic: v.diastolic,
-      name: p.name
-    }))
+  const bpScatterData = useMemo(
+    () =>
+      patients.flatMap((p) =>
+        p.vitalsHistory.map((v) => ({
+          systolic: v.systolic,
+          diastolic: v.diastolic,
+          name: p.name,
+        }))
+      ),
+    [patients]
   );
 
-  // 4. Anemia / Hemoglobin index trend data (Grouped by gestational weeks range)
-  // Let's create a mockup of Hb averages over gestational age ranges
-  const hbTrendData = [
-    { weekRange: 'W1-12', Hb: 11.5, Normal: 11.0 },
-    { weekRange: 'W13-20', Hb: 10.8, Normal: 11.0 },
-    { weekRange: 'W21-28', Hb: 10.1, Normal: 11.0 },
-    { weekRange: 'W29-36', Hb: 9.8, Normal: 11.0 },
-    { weekRange: 'W37-40', Hb: 10.4, Normal: 11.0 }
-  ];
+  // Real gestational-week Hb trend computed strictly from logged-in doctor's appointed mothers' vitalsHistory
+  const hbTrendData = useMemo(() => {
+    const allPoints = assignedPatients.flatMap((m) => m.vitalsHistory || []);
+    return WEEK_BUCKETS.map((b) => {
+      const pts = allPoints.filter(
+        (pt) =>
+          pt.gestational_week >= b.min &&
+          pt.gestational_week <= b.max &&
+          pt.hb_level != null
+      );
+      if (pts.length === 0) return null;
+      const avg = pts.reduce((sum, pt) => sum + Number(pt.hb_level || 0), 0) / pts.length;
+      return {
+        weekRange: b.label,
+        Hb: Number(avg.toFixed(1)),
+        Normal: 11.0,
+      };
+    }).filter((x): x is { weekRange: string; Hb: number; Normal: number } => x !== null);
+  }, [assignedPatients]);
 
-  return (
-    <div className="space-y-6">
-      {/* Page Title */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between space-y-2 md:space-y-0">
+  if (!loadingPatients && patients.length === 0) {
+    return (
+      <div className="space-y-6">
         <div>
           <h1 className="font-serif text-3xl font-bold text-[#2A1525] tracking-tight">
             {t('analytics')}
@@ -83,28 +103,43 @@ export default function AnalyticsHud() {
             Clinical maternal demographics, risk profiles, anemia trends and blood pressure distributions
           </p>
         </div>
+        <div className="bg-white border border-[#C8877A]/15 rounded-2xl p-12 text-center text-xs text-[#8A7A82]">
+          No mothers are currently appointed to you. Analytics will populate automatically once an ASHA worker refers mothers to your profile.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-serif text-3xl font-bold text-[#2A1525] tracking-tight">
+          {t('analytics')}
+        </h1>
+        <p className="text-sm text-[#2A1525]/60 font-sans font-medium mt-1">
+          Computed strictly from your appointed mothers ({patients.length}) and longitudinal vitals records
+        </p>
       </div>
 
-      {/* Grid of charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Chart 1: Anemia Prevalence */}
+        {/* Chart 1: Anemia Prevalence (Real DB) */}
         <div className="bg-[#FFFFFF] border border-[#C8877A]/10 rounded-xl p-6 shadow-sm space-y-4">
           <div className="border-b border-[#C8877A]/10 pb-3 flex items-center justify-between">
             <h3 className="font-serif font-bold text-[#2A1525] text-base">
               Average Maternal Hemoglobin (Hb) Index
             </h3>
             <span className="text-[10px] text-[#C8877A] font-bold uppercase tracking-wider bg-[#C8877A]/10 px-2 py-0.5 rounded">
-              GA Trimester Trends
+              Longitudinal DB Trend
             </span>
           </div>
 
           <div className="h-64 flex items-center justify-center">
-            {isMounted ? (
+            {isMounted && hbTrendData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={hbTrendData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#C8877A/10" vertical={false} />
-                  <XAxis dataKey="weekRange" stroke="#2A1525" style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
-                  <YAxis stroke="#2A1525" domain={[8, 13]} style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
+                  <XAxis dataKey="weekRange" stroke="#2A1525" style={{ fontSize: '10px' }} />
+                  <YAxis stroke="#2A1525" domain={[7, 13]} style={{ fontSize: '10px' }} />
                   <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px' }} />
                   <Legend wrapperStyle={{ fontSize: '10px' }} />
                   <Line type="monotone" dataKey="Hb" stroke="#C8877A" strokeWidth={2.5} name="Observed Hb (g/dL)" dot={{ r: 4 }} />
@@ -112,7 +147,7 @@ export default function AnalyticsHud() {
                 </LineChart>
               </ResponsiveContainer>
             ) : (
-              <span className="text-xs text-[#2A1525]/40 italic">Loading Hb analytics...</span>
+              <span className="text-xs text-[#2A1525]/45 italic">No hemoglobin logs recorded yet.</span>
             )}
           </div>
         </div>
@@ -154,7 +189,6 @@ export default function AnalyticsHud() {
               <span className="text-xs text-[#2A1525]/40 italic">Loading risk levels...</span>
             )}
 
-            {/* Legend info */}
             <div className="space-y-3 text-xs">
               {riskData.map((item, idx) => (
                 <div key={idx} className="flex items-center justify-between border-b border-[#C8877A]/5 pb-2 font-medium">
@@ -185,10 +219,10 @@ export default function AnalyticsHud() {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={villageData} layout="vertical" margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#C8877A/10" horizontal={false} />
-                  <XAxis type="number" stroke="#2A1525" style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
-                  <YAxis dataKey="village" type="category" stroke="#2A1525" style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
+                  <XAxis type="number" allowDecimals={false} stroke="#2A1525" style={{ fontSize: '10px' }} />
+                  <YAxis dataKey="village" type="category" stroke="#2A1525" style={{ fontSize: '10px' }} />
                   <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px' }} />
-                  <Bar dataKey="mothers" fill="#C8877A" name="Active Pregnancies" radius={[0, 4, 4, 0]} barSize={16} />
+                  <Bar dataKey="mothers" fill="#C8877A" name="Appointed Mothers" radius={[0, 4, 4, 0]} barSize={16} />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
@@ -209,12 +243,12 @@ export default function AnalyticsHud() {
           </div>
 
           <div className="h-64 flex items-center justify-center">
-            {isMounted ? (
+            {isMounted && bpScatterData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#C8877A/10" />
-                  <XAxis type="number" dataKey="systolic" name="Systolic BP" unit=" mmHg" stroke="#2A1525" domain={[100, 180]} style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
-                  <YAxis type="number" dataKey="diastolic" name="Diastolic BP" unit=" mmHg" stroke="#2A1525" domain={[60, 115]} style={{ fontSize: '10px', fontFamily: 'var(--font-dm-sans)' }} />
+                  <XAxis type="number" dataKey="systolic" name="Systolic BP" unit=" mmHg" stroke="#2A1525" domain={[95, 180]} style={{ fontSize: '10px' }} />
+                  <YAxis type="number" dataKey="diastolic" name="Diastolic BP" unit=" mmHg" stroke="#2A1525" domain={[55, 115]} style={{ fontSize: '10px' }} />
                   <Tooltip cursor={{ strokeDasharray: '3 3' }} contentStyle={{ fontSize: '11px', borderRadius: '8px' }} />
                   <Scatter name="Mothers BP Index" data={bpScatterData} fill="#C4A8D4" />
                 </ScatterChart>
